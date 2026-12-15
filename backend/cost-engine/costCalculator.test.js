@@ -69,3 +69,102 @@ test("rejects invalid input prices", () => {
         /Input price/
     );
 });
+
+
+
+const {
+    calculateCachingCost
+} = require("./costCalculator");
+
+const cachingPricing = {
+    input_price_per_million: "8.000000",
+    cached_input_price_per_million: "0.200000",
+    cache_write_price_per_million: "10.000000"
+};
+
+const cachingWorkload = {
+    requestsPerMonth: 100000,
+    inputTokensPerRequest: 1000
+};
+
+// Test 6: Correct caching cost calculation
+test("calculates caching cost correctly", () => {
+    const result = calculateCachingCost(
+        cachingWorkload,
+        cachingPricing,
+        {
+            repeatedPrefixShare: 0.5,
+            cacheWriteShare: 0.1
+        }
+    );
+
+    assert.equal(result.normalInputCost, 400);
+    assert.equal(result.cachedInputCost, 9);
+    assert.equal(result.cacheWriteCost, 50);
+    assert.equal(result.totalInputCost, 459);
+});
+
+// Test 7: Zero repeated prefix
+test("uses normal input pricing when repeated prefix is zero", () => {
+    const result = calculateCachingCost(
+        cachingWorkload,
+        cachingPricing,
+        {
+            repeatedPrefixShare: 0,
+            cacheWriteShare: 0
+        }
+    );
+
+    assert.equal(result.totalInputCost, 800);
+});
+
+// Test 8: Rejects invalid repeated prefix share
+test("rejects repeated prefix share above 100 percent", () => {
+    assert.throws(
+        () => calculateCachingCost(
+            cachingWorkload,
+            cachingPricing,
+            {
+                repeatedPrefixShare: 1.5,
+                cacheWriteShare: 0.1
+            }
+        ),
+        /Repeated prefix share/
+    );
+});
+
+// Test 9: Rejects missing cached input price
+test("rejects missing cached input price", () => {
+    assert.throws(
+        () => calculateCachingCost(
+            cachingWorkload,
+            {
+                ...cachingPricing,
+                cached_input_price_per_million: null
+            },
+            {
+                repeatedPrefixShare: 0.5,
+                cacheWriteShare: 0.1
+            }
+        ),
+        /Cached input price is unavailable/
+    );
+});
+
+// Test 10: Rejects cache write when price is unavailable
+test("rejects cache writes without a cache write price", () => {
+    assert.throws(
+        () => calculateCachingCost(
+            cachingWorkload,
+            {
+                ...cachingPricing,
+                cache_write_price_per_million: null
+            },
+            {
+                repeatedPrefixShare: 0.5,
+                cacheWriteShare: 0.1
+            }
+        ),
+        /Cache write price is unavailable/
+    );
+});
