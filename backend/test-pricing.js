@@ -4,10 +4,10 @@ const {
 } = require("./cost-engine/pricingService");
 
 const {
-    calculateCachingCost
+    calculateBatchCost
 } = require("./cost-engine/costCalculator");
 
-async function testCachingCost() {
+async function testBatchCost() {
     try {
         const modelId = "d99e3030-4619-4060-bcf4-300bb653e302";
 
@@ -19,28 +19,26 @@ async function testCachingCost() {
 
         const workload = {
             requestsPerMonth: 100000,
-            inputTokensPerRequest: 1000
+            inputTokensPerRequest: 1000,
+            outputTokensPerRequest: 500
         };
 
-        const cacheOptions = {
-            repeatedPrefixShare: 0.5,
-            cacheWriteShare: 0.1
-        };
-
-        const result = calculateCachingCost(
+        const result = calculateBatchCost(
             workload,
             pricing,
-            cacheOptions
+            {
+                batchEligibleShare: 0.5
+            }
         );
 
-        console.log("Caching cost calculation successful:");
+        console.log("Batch cost calculation successful:");
         console.log(result);
 
     } catch (error) {
-        console.error("Caching calculation failed:", error.message);
+        console.error("Batch calculation failed:", error.message);
     }
 
     process.exit(0);
 }
 
-testCachingCost();
+testBatchCost();

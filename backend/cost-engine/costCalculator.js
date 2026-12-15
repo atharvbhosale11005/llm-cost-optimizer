@@ -203,8 +203,130 @@ function calculateCachingCost(workload, pricing, cacheOptions = {}) {
     };
 }
 
+
+function calculateBatchCost(workload, pricing, batchOptions = {}) {
+    if (!workload || !pricing || !batchOptions) {
+        throw new Error("Workload, pricing and batch options are required.");
+    }
+
+    const {
+        requestsPerMonth,
+        inputTokensPerRequest,
+        outputTokensPerRequest
+    } = workload;
+
+    const { batchEligibleShare } = batchOptions;
+
+    const inputPrice = Number(pricing.input_price_per_million);
+    const outputPrice = Number(pricing.output_price_per_million);
+
+    const batchInputPrice =
+        pricing.batch_input_price_per_million === null
+            ? null
+            : Number(pricing.batch_input_price_per_million);
+
+    const batchOutputPrice =
+        pricing.batch_output_price_per_million === null
+            ? null
+            : Number(pricing.batch_output_price_per_million);
+
+    if (
+        !Number.isInteger(requestsPerMonth) ||
+        requestsPerMonth < 0
+    ) {
+        throw new Error("Requests per month must be a non-negative integer.");
+    }
+
+    if (
+        !Number.isFinite(inputTokensPerRequest) ||
+        inputTokensPerRequest < 0 ||
+        !Number.isFinite(outputTokensPerRequest) ||
+        outputTokensPerRequest < 0
+    ) {
+        throw new Error("Token counts must be non-negative numbers.");
+    }
+
+    if (
+        !Number.isFinite(batchEligibleShare) ||
+        batchEligibleShare < 0 ||
+        batchEligibleShare > 1
+    ) {
+        throw new Error("Batch eligible share must be between 0 and 1.");
+    }
+
+    if (
+        !Number.isFinite(inputPrice) ||
+        inputPrice < 0 ||
+        !Number.isFinite(outputPrice) ||
+        outputPrice < 0
+    ) {
+        throw new Error("Standard prices must be valid non-negative numbers.");
+    }
+
+    if (
+        batchEligibleShare > 0 &&
+        (
+            batchInputPrice === null ||
+            batchOutputPrice === null ||
+            !Number.isFinite(batchInputPrice) ||
+            !Number.isFinite(batchOutputPrice) ||
+            batchInputPrice < 0 ||
+            batchOutputPrice < 0
+        )
+    ) {
+        throw new Error("Valid batch prices are unavailable.");
+    }
+
+    const totalInputTokens =
+        requestsPerMonth * inputTokensPerRequest;
+
+    const totalOutputTokens =
+        requestsPerMonth * outputTokensPerRequest;
+
+    const batchInputTokens =
+        totalInputTokens * batchEligibleShare;
+
+    const batchOutputTokens =
+        totalOutputTokens * batchEligibleShare;
+
+    const standardInputTokens =
+        totalInputTokens - batchInputTokens;
+
+    const standardOutputTokens =
+        totalOutputTokens - batchOutputTokens;
+
+    const standardCost =
+        (standardInputTokens / 1_000_000) * inputPrice +
+        (standardOutputTokens / 1_000_000) * outputPrice;
+
+    const batchCost =
+        batchEligibleShare === 0
+            ? 0
+            : (batchInputTokens / 1_000_000) * batchInputPrice +
+              (batchOutputTokens / 1_000_000) * batchOutputPrice;
+
+    const totalCost = standardCost + batchCost;
+
+    const originalCost =
+        (totalInputTokens / 1_000_000) * inputPrice +
+        (totalOutputTokens / 1_000_000) * outputPrice;
+
+    return {
+        totalInputTokens,
+        totalOutputTokens,
+        batchInputTokens,
+        batchOutputTokens,
+        standardCost: Number(standardCost.toFixed(6)),
+        batchCost: Number(batchCost.toFixed(6)),
+        totalCost: Number(totalCost.toFixed(6)),
+        savings: Number((originalCost - totalCost).toFixed(6))
+    };
+}
+
+
 module.exports = {
     calculateWorkloadCost,
     calculateModelWorkloadCost,
-    calculateCachingCost
+    calculateCachingCost,
+    calculateBatchCost
 };

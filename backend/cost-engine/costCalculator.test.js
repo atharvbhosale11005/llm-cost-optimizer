@@ -168,3 +168,91 @@ test("rejects cache writes without a cache write price", () => {
         /Cache write price is unavailable/
     );
 });
+
+
+
+
+const {
+    calculateBatchCost
+} = require("./costCalculator");
+
+const batchWorkload = {
+    requestsPerMonth: 100000,
+    inputTokensPerRequest: 1000,
+    outputTokensPerRequest: 500
+};
+
+const batchPricing = {
+    input_price_per_million: "8.000000",
+    output_price_per_million: "40.000000",
+    batch_input_price_per_million: "4.000000",
+    batch_output_price_per_million: "20.000000"
+};
+
+// Test 11: Correct batch calculation
+test("calculates batch cost correctly", () => {
+    const result = calculateBatchCost(
+        batchWorkload,
+        batchPricing,
+        { batchEligibleShare: 0.5 }
+    );
+
+    assert.equal(result.standardCost, 1400);
+    assert.equal(result.batchCost, 700);
+    assert.equal(result.totalCost, 2100);
+    assert.equal(result.savings, 700);
+});
+
+// Test 12: Zero batch-eligible traffic
+test("returns normal cost when batch eligibility is zero", () => {
+    const result = calculateBatchCost(
+        batchWorkload,
+        batchPricing,
+        { batchEligibleShare: 0 }
+    );
+
+    assert.equal(result.batchCost, 0);
+    assert.equal(result.totalCost, 2800);
+    assert.equal(result.savings, 0);
+});
+
+// Test 13: All traffic uses batch pricing
+test("calculates cost when all traffic is batch eligible", () => {
+    const result = calculateBatchCost(
+        batchWorkload,
+        batchPricing,
+        { batchEligibleShare: 1 }
+    );
+
+    assert.equal(result.standardCost, 0);
+    assert.equal(result.batchCost, 1400);
+    assert.equal(result.totalCost, 1400);
+    assert.equal(result.savings, 1400);
+});
+
+// Test 14: Rejects invalid batch percentage
+test("rejects batch eligibility above 100 percent", () => {
+    assert.throws(
+        () => calculateBatchCost(
+            batchWorkload,
+            batchPricing,
+            { batchEligibleShare: 1.5 }
+        ),
+        /Batch eligible share/
+    );
+});
+
+// Test 15: Rejects missing batch prices
+test("rejects missing batch prices", () => {
+    assert.throws(
+        () => calculateBatchCost(
+            batchWorkload,
+            {
+                ...batchPricing,
+                batch_input_price_per_million: null
+            },
+            { batchEligibleShare: 0.5 }
+        ),
+        /Valid batch prices are unavailable/
+    );
+});

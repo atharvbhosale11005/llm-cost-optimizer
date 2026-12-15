@@ -5,15 +5,54 @@ const express = require("express");
 const cors = require("cors");
 const pool = require("./config/db");
 
+const workloadRoutes = require("./routes/workloadRoutes");
+const modelRoutes = require("./routes/modelRoutes");
+const reportRoutes = require("./routes/reportRoutes");
+const leadRoutes = require("./routes/leadRoutes");
+const intakeRoutes = require("./routes/intakeRoutes");
+
+
+const createRateLimiter = require("./middleware/rateLimit");
+
 const app = express();
 
+// Only enable proxy trust when explicitly configured.
+if (process.env.TRUST_PROXY === "true") {
+    app.set("trust proxy", 1);
+}
+
+const allowedOrigins = (
+    process.env.CORS_ORIGINS || "http://localhost:5173"
+)
+    .split(",")
+    .map(origin => origin.trim())
+    .filter(Boolean);
+
 app.use(cors({
-    origin: "http://localhost:5173"
+    origin(origin, callback) {
+        if (!origin || allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+
+        return callback(new Error("Origin not allowed by CORS"));
+    }
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: "100kb" }));
 
-// Basic API
+const leadLimiter = createRateLimiter({
+    key: "lead-capture",
+    windowMs: 15 * 60 * 1000,
+    max: 10
+});
+
+const intakeLimiter = createRateLimiter({
+    key: "ai-intake",
+    windowMs: 15 * 60 * 1000,
+    max: 10
+});
+
+// Health check
 app.get("/api/health", (req, res) => {
     res.status(200).json({
         success: true,
@@ -24,16 +63,13 @@ app.get("/api/health", (req, res) => {
 // Database health check
 app.get("/api/db-health", async (req, res) => {
     try {
-        const result = await pool.query(
-            "SELECT NOW() AS current_time"
-        );
+        const result = await pool.query("SELECT NOW() AS current_time");
 
         res.status(200).json({
             success: true,
             message: "Supabase PostgreSQL connected successfully!",
             databaseTime: result.rows[0].current_time
         });
-
     } catch (error) {
         console.error("Database error:", error.message);
 
@@ -44,8 +80,53 @@ app.get("/api/db-health", async (req, res) => {
     }
 });
 
+// API routes
+app.use("/api/workloads", workloadRoutes);
+app.use("/api/models", modelRoutes);
+app.use("/api/reports", reportRoutes);
+// Keep production rate limiting enabled.
+// Bypass it only during automated integration tests.
+if (process.env.NODE_ENV === "test") {
+    app.use("/api/leads", leadRoutes);
+} else {
+    app.use("/api/leads", leadLimiter, leadRoutes);
+}
+app.use("/api/intake", intakeLimiter, intakeRoutes);
+
+// Handle invalid JSON and request errors
+app.use((error, req, res, next) => {
+    if (res.headersSent) {
+        return next(error);
+    }
+
+    if (error instanceof SyntaxError && error.status === 400) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid JSON request body."
+        });
+    }
+
+    if (error.message === "Origin not allowed by CORS") {
+        return res.status(403).json({
+            success: false,
+            message: "Origin not allowed."
+        });
+    }
+
+    console.error("Unhandled API error:", error.message);
+
+    return res.status(500).json({
+        success: false,
+        message: "Internal server error."
+    });
+});
+
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+if (require.main === module) {
+    app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+    });
+}
+
+module.exports = app;
