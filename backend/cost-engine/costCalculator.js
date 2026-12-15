@@ -65,4 +65,25 @@ function calculateWorkloadCost(workload, pricing) {
     };
 }
 
-module.exports = { calculateWorkloadCost };
+
+
+const { getModelPricing } = require("./pricingService");
+
+async function calculateModelWorkloadCost(
+    modelId,
+    workload,
+    pricingOptions = {}
+) {
+    const pricing = await getModelPricing(
+        modelId,
+        pricingOptions
+    );
+
+    return calculateWorkloadCost(workload, pricing);
+}
+
+
+module.exports = {
+    calculateWorkloadCost,
+    calculateModelWorkloadCost
+};
