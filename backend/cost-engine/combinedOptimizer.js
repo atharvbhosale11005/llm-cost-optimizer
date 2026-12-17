@@ -113,13 +113,13 @@ function calculateCombinedOptimization({
         )
         : 0;
 
-    if (
-        routingShare > 0 &&
-        routedInputPrice + routedOutputPrice >=
-        optimizedInputPrice + optimizedOutputPrice
-    ) {
-        throw new Error("The routed model must be cheaper.");
-    }
+        const currentModelCost = (inputTokensPerRequest / 1_000_000) * optimizedInputPrice + (outputTokensPerRequest / 1_000_000) * optimizedOutputPrice;
+        
+        const routedModelCost = (inputTokensPerRequest / 1_000_000) * routedInputPrice + (outputTokensPerRequest / 1_000_000) * routedOutputPrice;
+        
+        if (routingShare > 0 && routedModelCost >= currentModelCost) {
+            throw new Error("The routed model must be cheaper for this workload.");
+        }
 
     // Validate batch prices.
     if (

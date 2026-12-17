@@ -1,21 +1,49 @@
 
 const pool = require("../config/db");
 
+function validatePricingOptions(options) {
+    const {
+        pricingTier = "standard",
+        date = new Date().toISOString().slice(0, 10)
+    } = options;
+
+    if (!["standard", "peak", "off_peak"].includes(pricingTier)) {
+        throw new Error("Invalid pricing tier.");
+    }
+
+    if (
+        typeof date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        Number.isNaN(Date.parse(`${date}T00:00:00Z`))
+    ) {
+        throw new Error("Invalid pricing date. Use YYYY-MM-DD.");
+    }
+
+    return { pricingTier, date };
+}
+
 /**
- * Fetch active pricing records for a model.
- *
- * @param {string} modelId - UUID of the model
- * @param {object} options - Pricing lookup options
- * @param {string} options.pricingTier - standard, peak, or off_peak
- * @param {number|null} options.cacheDurationMinutes - Cache duration
- * @param {string} options.date - Pricing date (YYYY-MM-DD)
+ * Fetch one active pricing record for a model.
  */
 async function getModelPricing(modelId, options = {}) {
     const {
-        pricingTier = "standard",
-        cacheDurationMinutes = null,
-        date = new Date().toISOString().slice(0, 10)
+        pricingTier,
+        date
+    } = validatePricingOptions(options);
+
+    const {
+        cacheDurationMinutes = null
     } = options;
+
+    if (
+        cacheDurationMinutes !== null &&
+        (
+            !Number.isInteger(cacheDurationMinutes) ||
+            cacheDurationMinutes <= 0
+        )
+    ) {
+        throw new Error("Cache duration must be a positive integer.");
+    }
 
     const query = `
         SELECT
@@ -45,34 +73,37 @@ async function getModelPricing(modelId, options = {}) {
           )
     `;
 
-    const values = [
+    const result = await pool.query(query, [
         modelId,
         pricingTier,
         cacheDurationMinutes,
         date
-    ];
-
-    const result = await pool.query(query, values);
+    ]);
 
     if (result.rows.length === 0) {
-        throw new Error("No active pricing record found for this model and configuration.");
+        throw new Error(
+            "No active pricing record found for this model and configuration."
+        );
     }
 
     if (result.rows.length > 1) {
-        throw new Error("Multiple active pricing records found. Pricing data is ambiguous.");
+        throw new Error(
+            "Multiple active pricing records found. Pricing data is ambiguous."
+        );
     }
 
     return result.rows[0];
 }
 
-async function getModelPricingForComparison(
-    modelId,
-    options = {}
-) {
+/**
+ * Fetch standard pricing for model comparison.
+ * Reject inconsistent base or batch prices across cache-duration records.
+ */
+async function getModelPricingForComparison(modelId, options = {}) {
     const {
-        pricingTier = "standard",
-        date = new Date().toISOString().slice(0, 10)
-    } = options;
+        pricingTier,
+        date
+    } = validatePricingOptions(options);
 
     const query = `
         SELECT
@@ -115,21 +146,37 @@ async function getModelPricingForComparison(
 
     const firstRecord = result.rows[0];
 
-    const hasDifferentBasePrices = result.rows.some(
-        (record) =>
-            Number(record.input_price_per_million) !==
-                Number(firstRecord.input_price_per_million) ||
-            Number(record.output_price_per_million) !==
-                Number(firstRecord.output_price_per_million)
-    );
+    const pricingFields = [
+        "input_price_per_million",
+        "output_price_per_million",
+        "batch_input_price_per_million",
+        "batch_output_price_per_million"
+    ];
 
-    if (hasDifferentBasePrices) {
-        throw new Error(
-            "Multiple different base prices found for this model. Pricing comparison is ambiguous."
-        );
+    for (const field of pricingFields) {
+        const referenceValue = firstRecord[field];
+
+        const hasDifferentValue = result.rows.some((record) => {
+            const value = record[field];
+
+            if (referenceValue == null || value == null) {
+                return referenceValue !== value;
+            }
+
+            return Number(value) !== Number(referenceValue);
+        });
+
+        if (hasDifferentValue) {
+            throw new Error(
+                `Multiple different ${field} values found for this model. Pricing comparison is ambiguous.`
+            );
+        }
     }
 
     return firstRecord;
 }
 
-module.exports = { getModelPricing, getModelPricingForComparison };
+module.exports = {
+    getModelPricing,
+    getModelPricingForComparison
+};

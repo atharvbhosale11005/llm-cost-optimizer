@@ -1,3 +1,4 @@
+
 const pool = require("../config/db");
 
 const {
@@ -12,6 +13,12 @@ const QUALITY_REQUIREMENTS = {
     must_stay_frontier: ["frontier"],
     good_enough: ["mid_tier", "frontier"],
     cheapest_that_works: ["small", "mid_tier", "frontier"]
+};
+
+const QUALITY_TIER_RANK = {
+    small: 1,
+    mid_tier: 2,
+    frontier: 3
 };
 
 const SUPPORTED_TASK_TYPES = [
@@ -87,6 +94,15 @@ async function recommendCheaperModels({
         );
     }
 
+    const currentTierRank =
+        QUALITY_TIER_RANK[currentModel.quality_tier];
+
+    if (!currentTierRank) {
+        throw new Error(
+            "Current model has an invalid quality classification."
+        );
+    }
+
     const currentPricing = await getModelPricingForComparison(
         currentModelId,
         pricingOptions
@@ -97,9 +113,9 @@ async function recommendCheaperModels({
         currentPricing
     );
 
-    // 3. Find active alternative models for the same task.
+    // 2. Find active alternative models for the same task.
     const candidateQuery = `
-        SELECT
+        SELECT DISTINCT
             m.id,
             m.model_name,
             m.api_model_id,
@@ -127,10 +143,21 @@ async function recommendCheaperModels({
         ]
     );
 
-    // 4. Calculate the cost of each eligible candidate.
+    // 3. Calculate the cost of each eligible candidate.
     const recommendations = [];
 
     for (const candidate of candidateResult.rows) {
+        const candidateTierRank =
+            QUALITY_TIER_RANK[candidate.quality_tier];
+
+        // Only consider models at the same or lower quality tier.
+        if (
+            !candidateTierRank ||
+            candidateTierRank > currentTierRank
+        ) {
+            continue;
+        }
+
         let candidatePricing;
 
         try {
@@ -185,7 +212,7 @@ async function recommendCheaperModels({
         });
     }
 
-    // 5. Rank candidates by greatest monthly savings.
+    // 4. Rank candidates by greatest monthly savings.
     recommendations.sort(
         (a, b) => b.monthlySavings - a.monthlySavings
     );
