@@ -1,0 +1,317 @@
+/* =========================================================
+   Shared Report Page — Scoped Tokens & Base Wrapper
+   ========================================================= */
+.report-page {
+    --rep-bg: #f8fafc;
+    --rep-surface: #ffffff;
+    --rep-surface-soft: #f8fafc;
+    --rep-border: #e2e8f0;
+    --rep-text: #0f172a;
+    --rep-muted: #64748b;
+    --rep-indigo: #4f46e5;
+    --rep-indigo-dark: #3730a3;
+    --rep-indigo-soft: #eef2ff;
+    --rep-info-bg: #eff6ff;
+    --rep-info-border: #bfdbfe;
+    --rep-info-text: #1e40af;
+    --rep-shadow: var(--shadow, 0 20px 48px -20px rgba(15, 23, 42, 0.14));
+
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    overflow-x: clip;
+    background:
+        radial-gradient(circle at 86% 12%, rgba(99, 102, 241, 0.1), transparent 32%),
+        radial-gradient(circle at 12% 84%, rgba(16, 185, 129, 0.06), transparent 30%),
+        var(--rep-bg);
+    color: var(--rep-text);
+}
+
+.report-page .report-container {
+    width: 100%;
+    max-width: 1100px;
+}
+
+/* =========================================================
+   Main Report Card
+   ========================================================= */
+.report-page .report-card {
+    position: relative;
+    overflow: hidden;
+    max-width: 700px;
+    background: var(--rep-surface);
+    border: 1px solid var(--rep-border);
+    border-radius: 20px;
+    padding: 36px;
+    box-shadow: var(--rep-shadow);
+}
+
+.report-page .report-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 4px;
+    background: linear-gradient(90deg, #4f46e5 0%, #6366f1 55%, #10b981 100%);
+}
+
+/* =========================================================
+   Card Header
+   ========================================================= */
+.report-page .report-card-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.report-page .report-icon {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    background: var(--rep-indigo-soft);
+    color: var(--rep-indigo);
+    border: 1px solid #c7d2fe;
+}
+
+.report-page .report-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--rep-indigo-soft);
+    color: var(--rep-indigo-dark);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    margin-bottom: 8px;
+}
+
+.report-page .report-badge-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--rep-indigo);
+}
+
+.report-page .report-title {
+    font-size: clamp(24px, 3.2vw, 30px);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+    color: var(--rep-text);
+    margin: 0;
+}
+
+/* =========================================================
+   Report Reference Box
+   ========================================================= */
+.report-page .report-ref-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    background: var(--rep-surface-soft);
+    border: 1px solid var(--rep-border);
+    margin-bottom: 20px;
+}
+
+.report-page .report-ref-label {
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--rep-muted);
+}
+
+.report-page .report-ref-id {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--rep-indigo-dark);
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 5px 10px;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* =========================================================
+   Status Notice
+   ========================================================= */
+.report-page .report-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px 18px;
+    border-radius: 12px;
+    border: 1px solid var(--rep-info-border);
+    border-left: 4px solid var(--rep-indigo);
+    background: var(--rep-info-bg);
+    color: var(--rep-info-text);
+    margin-bottom: 28px;
+}
+
+.report-page .report-notice-icon {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--rep-indigo);
+}
+
+.report-page .report-notice-text {
+    font-size: 15px;
+    line-height: 1.6;
+    color: #1e293b;
+}
+
+/* =========================================================
+   Actions & Button Micro-interactions
+   ========================================================= */
+.report-page .report-actions {
+    display: flex;
+    align-items: center;
+}
+
+.report-page .report-primary-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 13px 24px;
+    border-radius: 11px;
+    background: var(--rep-indigo);
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 10px 24px -8px rgba(79, 70, 229, 0.55);
+    transition:
+        background-color 160ms ease-out,
+        box-shadow 180ms ease-out,
+        translate 200ms ease-out,
+        scale 130ms ease-out;
+    transition:
+        background-color 160ms ease-out,
+        box-shadow 180ms ease-out,
+        translate 260ms linear(0, 0.45 15%, 1.08 35%, 0.97 55%, 1.01 75%, 1),
+        scale 130ms ease-out;
+}
+
+.report-page .report-primary-btn:hover {
+    background: var(--rep-indigo-dark);
+    color: #ffffff;
+    translate: 0 -2px;
+    box-shadow: 0 16px 28px -10px rgba(55, 48, 163, 0.65);
+}
+
+.report-page .report-primary-btn:active {
+    scale: 0.97;
+    translate: 0 0;
+}
+
+.report-page .report-primary-btn:focus-visible {
+    outline: 2px solid var(--rep-indigo);
+    outline-offset: 3px;
+}
+
+.report-page .report-btn-arrow {
+    display: inline-block;
+    transition: translate 180ms ease-out;
+}
+
+.report-page .report-primary-btn:hover .report-btn-arrow {
+    translate: 4px 0;
+}
+
+/* =========================================================
+   Animations (Opt-in for reduced-motion accessibility)
+   ========================================================= */
+@media (prefers-reduced-motion: no-preference) {
+    .report-page .report-card {
+        animation: report-fade-up 460ms ease-out both;
+    }
+
+    .report-page .report-ref-box {
+        animation: report-fade-up 420ms 90ms ease-out both;
+    }
+
+    .report-page .report-notice {
+        animation: report-fade-up 420ms 150ms ease-out both;
+    }
+
+    .report-page .report-actions {
+        animation: report-fade-up 420ms 210ms ease-out both;
+    }
+
+    .report-page .report-icon {
+        animation: report-float 3.4s ease-in-out infinite alternate;
+    }
+
+    .report-page .report-badge-dot {
+        animation: report-pulse 2.2s ease-in-out infinite;
+    }
+}
+
+@keyframes report-fade-up {
+    from {
+        opacity: 0;
+        translate: 0 16px;
+    }
+    to {
+        opacity: 1;
+        translate: 0 0;
+    }
+}
+
+@keyframes report-float {
+    from {
+        translate: 0 0;
+    }
+    to {
+        translate: 0 -4px;
+    }
+}
+
+@keyframes report-pulse {
+    0%, 100% {
+        opacity: 1;
+        scale: 1;
+    }
+    50% {
+        opacity: 0.45;
+        scale: 1.35;
+    }
+}
+
+/* =========================================================
+   Responsive
+   ========================================================= */
+@media (max-width: 576px) {
+    .report-page {
+        align-items: flex-start;
+    }
+
+    .report-page .report-card {
+        padding: 24px 20px;
+        border-radius: 16px;
+    }
+
+    .report-page .report-card-header {
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .report-page .report-ref-box {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .report-page .report-primary-btn {
+        width: 100%;
+    }
+}

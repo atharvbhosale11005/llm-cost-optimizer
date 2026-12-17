@@ -275,7 +275,7 @@ function wait(ms) {
 }
 
 function getRetryDelay(attempt, response) {
-    const retryAfter = response.headers.get("retry-after");
+    const retryAfter = response?.headers?.get("retry-after");
 
     if (retryAfter) {
         const seconds = Number(retryAfter);
@@ -390,13 +390,14 @@ async function parseWorkloadDescription(description) {
 
     let response;
 
-    // Retry temporary HTTP 503 errors.
-    // All retries use the same daily budget reservation.
+    // Retry temporary HTTP 503 and timeout errors.
     for (
         let attempt = 0;
         attempt <= MAX_RETRIES;
         attempt++
     ) {
+        response = undefined;
+
         try {
             response = await fetch(endpoint, {
                 method: "POST",
@@ -411,11 +412,27 @@ async function parseWorkloadDescription(description) {
                 signal: AbortSignal.timeout(timeoutMs)
             });
         } catch (error) {
-            if (
+            const isTimeout =
                 error.name === "TimeoutError" ||
-                error.name === "AbortError"
-            ) {
-                throw new Error("AI provider request timed out.");
+                error.name === "AbortError";
+
+            if (isTimeout && attempt < MAX_RETRIES) {
+                const delay =
+                    RETRY_BASE_DELAY_MS * Math.pow(2, attempt) +
+                    Math.floor(Math.random() * 500);
+
+                console.log(
+                    `AI provider timed out. Retry ${attempt + 1}/${MAX_RETRIES} after ${delay}ms.`
+                );
+
+                await wait(delay);
+                continue;
+            }
+
+            if (isTimeout) {
+                throw new Error(
+                    "AI provider request timed out after retries."
+                );
             }
 
             console.error(

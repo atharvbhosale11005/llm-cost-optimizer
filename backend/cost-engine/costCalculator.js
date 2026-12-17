@@ -5,16 +5,19 @@ function roundCost(value) {
     return Number(value.toFixed(6));
 }
 
-function validateWorkload(workload) {
+function validateWorkload(workload, options = {}) {
     if (!workload || typeof workload !== "object") {
         throw new Error("Workload is required.");
     }
 
     const {
         requestsPerMonth,
-        inputTokensPerRequest,
-        outputTokensPerRequest
+        inputTokensPerRequest
     } = workload;
+
+    const requireOutputTokens = options.requireOutputTokens !== false;
+
+    let outputTokensPerRequest = workload.outputTokensPerRequest;
 
     if (
         !Number.isInteger(requestsPerMonth) ||
@@ -35,12 +38,24 @@ function validateWorkload(workload) {
     }
 
     if (
-        !Number.isFinite(outputTokensPerRequest) ||
-        outputTokensPerRequest < 0
+        outputTokensPerRequest === undefined &&
+        !requireOutputTokens
     ) {
-        throw new Error(
-            "Output tokens must be a non-negative number."
-        );
+        outputTokensPerRequest = 0;
+    }
+
+    if (
+        requireOutputTokens ||
+        outputTokensPerRequest !== undefined
+    ) {
+        if (
+            !Number.isFinite(outputTokensPerRequest) ||
+            outputTokensPerRequest < 0
+        ) {
+            throw new Error(
+                "Output tokens must be a non-negative number."
+            );
+        }
     }
 
     return {
@@ -143,7 +158,9 @@ function calculateCachingCost(workload, pricing, cacheOptions = {}) {
     const {
         requestsPerMonth,
         inputTokensPerRequest
-    } = validateWorkload(workload);
+    } = validateWorkload(workload, {
+        requireOutputTokens: false
+    });
 
     const {
         repeatedPrefixShare,
@@ -226,7 +243,7 @@ function calculateBatchCost(workload, pricing, batchOptions = {}) {
     const {
         requestsPerMonth,
         inputTokensPerRequest,
-        outputTokensPerRequest 
+        outputTokensPerRequest
     } = validateWorkload(workload);
 
     const { batchEligibleShare } = batchOptions;
@@ -246,19 +263,29 @@ function calculateBatchCost(workload, pricing, batchOptions = {}) {
         "Output price"
     );
 
-    const batchInputPrice = batchEligibleShare > 0
-        ? validatePrice(
+    let batchInputPrice = 0;
+    let batchOutputPrice = 0;
+
+    if (batchEligibleShare > 0) {
+        if (
+            pricing.batch_input_price_per_million === null ||
+            pricing.batch_input_price_per_million === undefined ||
+            pricing.batch_output_price_per_million === null ||
+            pricing.batch_output_price_per_million === undefined
+        ) {
+            throw new Error("Valid batch prices are unavailable.");
+        }
+
+        batchInputPrice = validatePrice(
             pricing.batch_input_price_per_million,
             "Batch input price"
-        )
-        : 0;
+        );
 
-    const batchOutputPrice = batchEligibleShare > 0
-        ? validatePrice(
+        batchOutputPrice = validatePrice(
             pricing.batch_output_price_per_million,
             "Batch output price"
-        )
-        : 0;
+        );
+    }
 
     const totalInputTokens =
         requestsPerMonth * inputTokensPerRequest;

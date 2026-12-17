@@ -1,32 +1,42 @@
+import { Routes, Route } from "react-router-dom";
+import { ToastContainer } from "react-toastify";
 
-import { useEffect, useState } from "react";
-import api from "./services/api";
-import "bootstrap/dist/css/bootstrap.min.css";
+import Navbar from "./component/Navbar";
+
+
+import Home from "./pages/Home";
+import Optimizer from "./pages/Optimizer";
+import Results from "./pages/Results";
+import Report from "./pages/Report";
+import LeadCapture from "./pages/LeadCapture";
+import NotFound from "./pages/NotFound";
 
 function App() {
-    const [dbStatus, setDbStatus] = useState("Checking database...");
-
-    useEffect(() => {
-        api.get("/db-health")
-            .then((response) => {
-                setDbStatus(response.data.message);
-            })
-            .catch((error) => {
-                console.error("Database API error:", error);
-                setDbStatus("Database connection failed!");
-            });
-    }, []);
-
     return (
-        <div className="container mt-5">
-            <h1 className="text-primary">
-                LLM Cost Optimizer
-            </h1>
+        <>
 
-            <div className="alert alert-success mt-4">
-                {dbStatus}
-            </div>
-        </div>
+            <main>
+                <Routes>
+                    <Route path="/" element={<Home />} />
+                    <Route path="/optimizer" element={<Optimizer />} />
+                    <Route path="/results" element={<Results />} />
+                    <Route path="/report/:publicId" element={<Report />} />
+                    <Route path="/lead-capture" element={<LeadCapture />} />
+                    <Route path="*" element={<NotFound />} />
+                </Routes>
+            </main>
+
+   
+
+            <ToastContainer
+                position="top-right"
+                autoClose={3000}
+                newestOnTop
+                closeOnClick
+                pauseOnHover
+                theme="colored"
+            />
+        </>
     );
 }
 

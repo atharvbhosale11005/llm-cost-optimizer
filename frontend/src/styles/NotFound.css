@@ -1,0 +1,29 @@
+
+.not-found-page {
+    min-height: 80vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 30px 20px;
+}
+
+.not-found-code {
+    font-size: clamp(90px, 18vw, 160px);
+    line-height: 1;
+    font-weight: 800;
+    letter-spacing: -8px;
+    color: #4f46e5;
+}
+
+.not-found-page h2 {
+    font-weight: 800;
+    margin: 20px 0 12px;
+}
+
+.not-found-page p {
+    color: #64748b;
+    max-width: 450px;
+    line-height: 1.7;
+    margin: 0 auto 25px;
+}
