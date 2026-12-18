@@ -15,6 +15,18 @@ function validatePrice(value, name) {
     return price;
 }
 
+function validateShare(value, name) {
+    if (
+        !Number.isFinite(value) ||
+        value < 0 ||
+        value > 1
+    ) {
+        throw new Error(`${name} must be between 0 and 1.`);
+    }
+
+    return value;
+}
+
 function calculateCombinedOptimization({
     workload,
     currentPricing,
@@ -35,8 +47,14 @@ function calculateCombinedOptimization({
         outputTokensPerRequest
     } = workload;
 
-    if (!Number.isInteger(requestsPerMonth) || requestsPerMonth < 0) {
-        throw new Error("Requests per month must be a non-negative integer.");
+    // 1. Validate workload inputs.
+    if (
+        !Number.isInteger(requestsPerMonth) ||
+        requestsPerMonth < 0
+    ) {
+        throw new Error(
+            "Requests per month must be a non-negative integer."
+        );
     }
 
     if (
@@ -45,24 +63,14 @@ function calculateCombinedOptimization({
         !Number.isFinite(outputTokensPerRequest) ||
         outputTokensPerRequest < 0
     ) {
-        throw new Error("Token counts must be non-negative numbers.");
+        throw new Error(
+            "Token counts must be non-negative numbers."
+        );
     }
 
-    if (
-        !Number.isFinite(routingShare) ||
-        routingShare < 0 ||
-        routingShare > 1
-    ) {
-        throw new Error("Routing share must be between 0 and 1.");
-    }
-
-    if (
-        !Number.isFinite(batchShare) ||
-        batchShare < 0 ||
-        batchShare > 1
-    ) {
-        throw new Error("Batch share must be between 0 and 1.");
-    }
+    // 2. Validate mutually exclusive traffic allocations.
+    validateShare(routingShare, "Routing share");
+    validateShare(batchShare, "Batch share");
 
     if (routingShare + batchShare > 1) {
         throw new Error(
@@ -74,7 +82,7 @@ function calculateCombinedOptimization({
         throw new Error("Routed model pricing is required.");
     }
 
-    // Original model pricing.
+    // 3. Validate original model pricing.
     const currentInputPrice = validatePrice(
         currentPricing.input_price_per_million,
         "Current input price"
@@ -85,7 +93,7 @@ function calculateCombinedOptimization({
         "Current output price"
     );
 
-    // Selected optimized model pricing.
+    // 4. Select the optimized base model.
     const effectivePricing = optimizedPricing || currentPricing;
 
     const optimizedInputPrice = validatePrice(
@@ -98,7 +106,7 @@ function calculateCombinedOptimization({
         "Optimized output price"
     );
 
-    // Validate routed model pricing.
+    // 5. Validate routed model pricing.
     const routedInputPrice = routingShare > 0
         ? validatePrice(
             routedPricing.input_price_per_million,
@@ -113,15 +121,28 @@ function calculateCombinedOptimization({
         )
         : 0;
 
-        const currentModelCost = (inputTokensPerRequest / 1_000_000) * optimizedInputPrice + (outputTokensPerRequest / 1_000_000) * optimizedOutputPrice;
-        
-        const routedModelCost = (inputTokensPerRequest / 1_000_000) * routedInputPrice + (outputTokensPerRequest / 1_000_000) * routedOutputPrice;
-        
-        if (routingShare > 0 && routedModelCost >= currentModelCost) {
-            throw new Error("The routed model must be cheaper for this workload.");
-        }
+    const optimizedModelCostPerRequest =
+        (inputTokensPerRequest / 1_000_000) *
+            optimizedInputPrice +
+        (outputTokensPerRequest / 1_000_000) *
+            optimizedOutputPrice;
 
-    // Validate batch prices.
+    const routedModelCostPerRequest =
+        (inputTokensPerRequest / 1_000_000) *
+            routedInputPrice +
+        (outputTokensPerRequest / 1_000_000) *
+            routedOutputPrice;
+
+    if (
+        routingShare > 0 &&
+        routedModelCostPerRequest >= optimizedModelCostPerRequest
+    ) {
+        throw new Error(
+            "The routed model must be cheaper than the optimized base model."
+        );
+    }
+
+    // 6. Validate batch pricing.
     if (
         batchShare > 0 &&
         (
@@ -146,20 +167,24 @@ function calculateCombinedOptimization({
         )
         : 0;
 
+    // Traffic segments are mutually exclusive.
     const standardShare = 1 - routingShare - batchShare;
 
+    // 7. Calculate monthly token volumes.
     const totalInputTokens =
         requestsPerMonth * inputTokensPerRequest;
 
     const totalOutputTokens =
         requestsPerMonth * outputTokensPerRequest;
 
-    // 1. Original baseline: all requests use the original model.
+    // 8. Calculate original baseline cost.
     const baselineCost =
         (totalInputTokens / 1_000_000) * currentInputPrice +
         (totalOutputTokens / 1_000_000) * currentOutputPrice;
 
-    // 2. Model downgrade: calculate cost using the selected model.
+    // 9. Model downgrade applies to the base model across all traffic.
+    // Routing and batch savings are measured incrementally against
+    // this optimized base model, avoiding double-counting.
     const optimizedBaseCost =
         (totalInputTokens / 1_000_000) * optimizedInputPrice +
         (totalOutputTokens / 1_000_000) * optimizedOutputPrice;
@@ -167,45 +192,58 @@ function calculateCombinedOptimization({
     const modelDowngradeSavings =
         baselineCost - optimizedBaseCost;
 
-    // 3. Routing optimization.
-    const routedInputTokens = totalInputTokens * routingShare;
-    const routedOutputTokens = totalOutputTokens * routingShare;
+    // 10. Routing applies only to its allocated traffic share.
+    const routedInputTokens =
+        totalInputTokens * routingShare;
+
+    const routedOutputTokens =
+        totalOutputTokens * routingShare;
 
     const routedCost =
         (routedInputTokens / 1_000_000) * routedInputPrice +
         (routedOutputTokens / 1_000_000) * routedOutputPrice;
 
-    const routingSavings =
+    const routingBaselineCost =
         (routedInputTokens / 1_000_000) * optimizedInputPrice +
-        (routedOutputTokens / 1_000_000) * optimizedOutputPrice -
-        routedCost;
+        (routedOutputTokens / 1_000_000) * optimizedOutputPrice;
 
-    // 4. Batch optimization.
-    const batchInputTokens = totalInputTokens * batchShare;
-    const batchOutputTokens = totalOutputTokens * batchShare;
+    const routingSavings =
+        routingBaselineCost - routedCost;
+
+    // 11. Batch applies only to its separate allocated traffic share.
+    const batchInputTokens =
+        totalInputTokens * batchShare;
+
+    const batchOutputTokens =
+        totalOutputTokens * batchShare;
 
     const batchCost =
         (batchInputTokens / 1_000_000) * batchInputPrice +
         (batchOutputTokens / 1_000_000) * batchOutputPrice;
 
-    const batchSavings =
+    const batchBaselineCost =
         (batchInputTokens / 1_000_000) * optimizedInputPrice +
-        (batchOutputTokens / 1_000_000) * optimizedOutputPrice -
-        batchCost;
+        (batchOutputTokens / 1_000_000) * optimizedOutputPrice;
 
-    // 5. Remaining traffic uses the optimized model.
-    const standardInputTokens = totalInputTokens * standardShare;
-    const standardOutputTokens = totalOutputTokens * standardShare;
+    const batchSavings =
+        batchBaselineCost - batchCost;
 
-    let standardInputCost =
+    // 12. Remaining standard traffic uses the optimized base model.
+    const standardInputTokens =
+        totalInputTokens * standardShare;
+
+    const standardOutputTokens =
+        totalOutputTokens * standardShare;
+
+    let normalInputCost =
         (standardInputTokens / 1_000_000) * optimizedInputPrice;
 
-    let cachingSavings = 0;
-    let cacheWriteCost = 0;
     let cachedInputCost = 0;
-    let normalInputCost = standardInputCost;
+    let cacheWriteCost = 0;
+    let cachingSavings = 0;
 
-    // 6. Prompt caching applies only to standard traffic.
+    // 13. Prompt caching applies only to standard traffic.
+    // It never overlaps with routing or batch traffic.
     if (cacheOptions !== null) {
         if (!cachePricing) {
             throw new Error(
@@ -218,94 +256,124 @@ function calculateCombinedOptimization({
             cacheWriteShare
         } = cacheOptions;
 
+        validateShare(
+            repeatedPrefixShare,
+            "Repeated prefix share"
+        );
+
+        validateShare(
+            cacheWriteShare,
+            "Cache write share"
+        );
+
         if (
-            !Number.isFinite(repeatedPrefixShare) ||
-            repeatedPrefixShare < 0 ||
-            repeatedPrefixShare > 1
+            cachePricing.cached_input_price_per_million == null
         ) {
             throw new Error(
-                "Repeated prefix share must be between 0 and 1."
+                "Cached input pricing is unavailable."
             );
         }
 
-        if (
-            !Number.isFinite(cacheWriteShare) ||
-            cacheWriteShare < 0 ||
-            cacheWriteShare > 1
-        ) {
-            throw new Error(
-                "Cache write share must be between 0 and 1."
-            );
-        }
-
-        if (cachePricing.cached_input_price_per_million == null) {
-            throw new Error("Cached input pricing is unavailable.");
-        }
-
-        const cachedPrice = validatePrice(
+        const cachedInputPrice = validatePrice(
             cachePricing.cached_input_price_per_million,
             "Cached input price"
         );
 
-        const writePrice = cacheWriteShare > 0
+        const cacheWritePrice = cacheWriteShare > 0
             ? validatePrice(
                 cachePricing.cache_write_price_per_million,
                 "Cache write price"
             )
             : 0;
 
+        // Repeated prefix tokens are split into:
+        // 1. Cache writes
+        // 2. Cache hits
+        // 3. Uncached input tokens
         const repeatedTokens =
             standardInputTokens * repeatedPrefixShare;
 
-        const writeTokens = repeatedTokens * cacheWriteShare;
+        const writeTokens =
+            repeatedTokens * cacheWriteShare;
 
-        const hitTokens = repeatedTokens - writeTokens;
+        const hitTokens =
+            repeatedTokens - writeTokens;
 
         const uncachedTokens =
             standardInputTokens - repeatedTokens;
 
         normalInputCost =
-            (uncachedTokens / 1_000_000) * optimizedInputPrice;
+            (uncachedTokens / 1_000_000) *
+            optimizedInputPrice;
 
         cachedInputCost =
-            (hitTokens / 1_000_000) * cachedPrice;
+            (hitTokens / 1_000_000) *
+            cachedInputPrice;
 
         cacheWriteCost =
-            (writeTokens / 1_000_000) * writePrice;
+            (writeTokens / 1_000_000) *
+            cacheWritePrice;
 
-        const optimizedInputCost =
+        const inputCostAfterCaching =
             normalInputCost +
             cachedInputCost +
             cacheWriteCost;
 
-        cachingSavings =
-            standardInputCost - optimizedInputCost;
+        const inputCostBeforeCaching =
+            (standardInputTokens / 1_000_000) *
+            optimizedInputPrice;
 
-        standardInputCost = optimizedInputCost;
+        cachingSavings =
+            inputCostBeforeCaching - inputCostAfterCaching;
     }
 
     const standardOutputCost =
-        (standardOutputTokens / 1_000_000) * optimizedOutputPrice;
+        (standardOutputTokens / 1_000_000) *
+        optimizedOutputPrice;
 
     const standardCost =
-        standardInputCost + standardOutputCost;
+        normalInputCost +
+        cachedInputCost +
+        cacheWriteCost +
+        standardOutputCost;
 
-    // 7. Combine all optimization costs.
+    // 14. Combine all traffic segment costs before the discount.
     const preDiscountCost =
         routedCost +
         batchCost +
         standardCost;
 
-    // 8. Apply Meterline's discount exactly once.
+    // 15. Calculate individual optimization contributions.
+    // These components reconcile to baselineCost - preDiscountCost.
+    const optimizationSavings =
+        modelDowngradeSavings +
+        routingSavings +
+        batchSavings +
+        cachingSavings;
+
+    // 16. Apply Meterline's assumed 20% discount separately.
     const meterlineDiscount =
         preDiscountCost * METERLINE_DISCOUNT_RATE;
 
     const optimizedMonthlyCost =
         preDiscountCost - meterlineDiscount;
 
-    // Final savings are always compared against the original baseline.
+    // 17. Total savings include optimization and Meterline discount.
     const totalMonthlySavings =
+        optimizationSavings + meterlineDiscount;
+
+    // 18. Verify the accounting identity before returning results.
+    const expectedSavings =
         baselineCost - optimizedMonthlyCost;
+
+    const accountingDifference =
+        Math.abs(totalMonthlySavings - expectedSavings);
+
+    if (accountingDifference > 0.000001) {
+        throw new Error(
+            "Optimization accounting mismatch. Check traffic allocation and savings calculations."
+        );
+    }
 
     return {
         baselineMonthlyCost: round(baselineCost),
@@ -330,6 +398,19 @@ function calculateCombinedOptimization({
 
         preDiscountCost: round(preDiscountCost),
 
+        optimizationSavings: round(optimizationSavings),
+
+        // Structured breakdown for the Results page and chart.
+        optimizationBreakdown: {
+            modelDowngradeSavings: round(modelDowngradeSavings),
+            routingSavings: round(routingSavings),
+            batchSavings: round(batchSavings),
+            cachingSavings: round(cachingSavings),
+            optimizationSavings: round(optimizationSavings),
+            meterlineDiscount: round(meterlineDiscount),
+            totalMonthlySavings: round(totalMonthlySavings)
+        },
+
         meterlineDiscountRate: METERLINE_DISCOUNT_RATE,
         meterlineDiscount: round(meterlineDiscount),
 
@@ -348,7 +429,8 @@ function calculateCombinedOptimization({
         trafficAllocation: {
             routedShare: routingShare,
             batchShare,
-            standardShare
+            standardShare,
+            cachingAppliedToStandardTrafficOnly: true
         }
     };
 }

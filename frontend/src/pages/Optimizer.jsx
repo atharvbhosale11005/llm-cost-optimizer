@@ -438,7 +438,8 @@ function Optimizer() {
 
             navigate("/results", {
                 state: {
-                    result: response.data.data
+                    result: response.data.data,
+                    calculationInput: payload
                 }
             });
         } catch (error) {

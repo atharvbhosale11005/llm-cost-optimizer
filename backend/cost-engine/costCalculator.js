@@ -6,8 +6,12 @@ function roundCost(value) {
 }
 
 function validateWorkload(workload, options = {}) {
-    if (!workload || typeof workload !== "object") {
-        throw new Error("Workload is required.");
+    if (
+        !workload ||
+        typeof workload !== "object" ||
+        Array.isArray(workload)
+    ) {
+        throw new Error("A valid workload object is required.");
     }
 
     const {
@@ -15,9 +19,11 @@ function validateWorkload(workload, options = {}) {
         inputTokensPerRequest
     } = workload;
 
-    const requireOutputTokens = options.requireOutputTokens !== false;
+    const requireOutputTokens =
+        options.requireOutputTokens !== false;
 
-    let outputTokensPerRequest = workload.outputTokensPerRequest;
+    let outputTokensPerRequest =
+        workload.outputTokensPerRequest;
 
     if (
         !Number.isInteger(requestsPerMonth) ||
@@ -87,10 +93,16 @@ function validateShare(value, name) {
         value < 0 ||
         value > 1
     ) {
-        throw new Error(`${name} must be between 0 and 1.`);
+        throw new Error(
+            `${name} must be between 0 and 1.`
+        );
     }
+
+    return value;
 }
 
+// Calculates the original standard model cost.
+// This is also used for fair candidate model comparisons.
 function calculateWorkloadCost(workload, pricing) {
     if (!pricing) {
         throw new Error("Pricing is required.");
@@ -150,7 +162,11 @@ async function calculateModelWorkloadCost(
     return calculateWorkloadCost(workload, pricing);
 }
 
-function calculateCachingCost(workload, pricing, cacheOptions = {}) {
+function calculateCachingCost(
+    workload,
+    pricing,
+    cacheOptions = {}
+) {
     if (!pricing) {
         throw new Error("Pricing is required.");
     }
@@ -161,6 +177,14 @@ function calculateCachingCost(workload, pricing, cacheOptions = {}) {
     } = validateWorkload(workload, {
         requireOutputTokens: false
     });
+
+    if (
+        !cacheOptions ||
+        typeof cacheOptions !== "object" ||
+        Array.isArray(cacheOptions)
+    ) {
+        throw new Error("Cache options must be a valid object.");
+    }
 
     const {
         repeatedPrefixShare,
@@ -223,19 +247,32 @@ function calculateCachingCost(workload, pricing, cacheOptions = {}) {
         cachedInputCost +
         cacheWriteCost;
 
+    const originalInputCost =
+        (totalInputTokens / 1_000_000) * inputPrice;
+
     return {
         totalInputTokens,
         normalTokens,
         cachedTokens,
         cacheWriteTokens,
+
         normalInputCost: roundCost(normalInputCost),
         cachedInputCost: roundCost(cachedInputCost),
         cacheWriteCost: roundCost(cacheWriteCost),
-        totalInputCost: roundCost(totalInputCost)
+
+        totalInputCost: roundCost(totalInputCost),
+
+        cachingSavings: roundCost(
+            originalInputCost - totalInputCost
+        )
     };
 }
 
-function calculateBatchCost(workload, pricing, batchOptions = {}) {
+function calculateBatchCost(
+    workload,
+    pricing,
+    batchOptions = {}
+) {
     if (!pricing) {
         throw new Error("Pricing is required.");
     }
@@ -246,7 +283,17 @@ function calculateBatchCost(workload, pricing, batchOptions = {}) {
         outputTokensPerRequest
     } = validateWorkload(workload);
 
-    const { batchEligibleShare } = batchOptions;
+    if (
+        !batchOptions ||
+        typeof batchOptions !== "object" ||
+        Array.isArray(batchOptions)
+    ) {
+        throw new Error("Batch options must be a valid object.");
+    }
+
+    const {
+        batchEligibleShare
+    } = batchOptions;
 
     validateShare(
         batchEligibleShare,
@@ -267,25 +314,25 @@ function calculateBatchCost(workload, pricing, batchOptions = {}) {
     let batchOutputPrice = 0;
 
     if (batchEligibleShare > 0) {
-        if (
-            pricing.batch_input_price_per_million === null ||
-            pricing.batch_input_price_per_million === undefined ||
-            pricing.batch_output_price_per_million === null ||
-            pricing.batch_output_price_per_million === undefined
-        ) {
-            throw new Error("Valid batch prices are unavailable.");
-        }
-
-        batchInputPrice = validatePrice(
-            pricing.batch_input_price_per_million,
-            "Batch input price"
-        );
-
-        batchOutputPrice = validatePrice(
-            pricing.batch_output_price_per_million,
-            "Batch output price"
-        );
+    if (
+        pricing.batch_input_price_per_million === null ||
+        pricing.batch_input_price_per_million === undefined ||
+        pricing.batch_output_price_per_million === null ||
+        pricing.batch_output_price_per_million === undefined
+    ) {
+        throw new Error("Valid batch prices are unavailable.");
     }
+
+    batchInputPrice = validatePrice(
+        pricing.batch_input_price_per_million,
+        "Batch input price"
+    );
+
+    batchOutputPrice = validatePrice(
+        pricing.batch_output_price_per_million,
+        "Batch output price"
+    );
+}
 
     const totalInputTokens =
         requestsPerMonth * inputTokensPerRequest;
@@ -313,7 +360,8 @@ function calculateBatchCost(workload, pricing, batchOptions = {}) {
         (batchInputTokens / 1_000_000) * batchInputPrice +
         (batchOutputTokens / 1_000_000) * batchOutputPrice;
 
-    const totalCost = standardCost + batchCost;
+    const totalCost =
+        standardCost + batchCost;
 
     const originalCost =
         (totalInputTokens / 1_000_000) * inputPrice +
@@ -322,11 +370,18 @@ function calculateBatchCost(workload, pricing, batchOptions = {}) {
     return {
         totalInputTokens,
         totalOutputTokens,
+
         batchInputTokens,
         batchOutputTokens,
+
+        standardInputTokens,
+        standardOutputTokens,
+
         standardCost: roundCost(standardCost),
         batchCost: roundCost(batchCost),
+
         totalCost: roundCost(totalCost),
+
         savings: roundCost(originalCost - totalCost)
     };
 }

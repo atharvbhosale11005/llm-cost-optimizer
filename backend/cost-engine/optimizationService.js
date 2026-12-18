@@ -22,6 +22,7 @@ async function optimizeWorkload({
     cacheOptions = null,
     pricingOptions = {}
 }) {
+    // 1. Validate required inputs.
     if (
         !currentModelId ||
         !workload ||
@@ -59,65 +60,23 @@ async function optimizeWorkload({
         );
     }
 
-    // 1. Fetch original model pricing.
-    const currentPricing = await getModelPricingForComparison(
-        currentModelId,
-        pricingOptions
-    );
-
-    // 2. Find cheaper models that meet the quality requirement.
-    const recommendationResult = await recommendCheaperModels({
-        currentModelId,
-        workload,
-        taskType,
-        qualityRequirement,
-        pricingOptions
-    });
-
-    let selectedDowngrade = null;
-    let selectedAlternative = null;
-
-    let optimizedPricing = currentPricing;
-    let routedPricing = null;
-
-    let effectiveModelId = currentModelId;
-
-    // 3. Choose downgrade OR routing.
-    if (routingShare > 0) {
-        // Routing keeps the original model as the base model.
-        // Only the specified percentage uses the cheaper model.
-        selectedAlternative =
-            recommendationResult.recommendations[0] || null;
-
-        if (!selectedAlternative) {
-            throw new Error(
-                "No cheaper model is available for routing."
-            );
-        }
-
-        routedPricing = await getModelPricingForComparison(
-            selectedAlternative.modelId,
-            pricingOptions
-        );
-    } else {
-        // Without routing, downgrade the complete workload.
-        selectedDowngrade =
-            recommendationResult.recommendations[0] || null;
-
-        if (selectedDowngrade) {
-            optimizedPricing = await getModelPricingForComparison(
-                selectedDowngrade.modelId,
-                pricingOptions
-            );
-
-            effectiveModelId = selectedDowngrade.modelId;
-        }
+    if (
+        !pricingOptions ||
+        typeof pricingOptions !== "object" ||
+        Array.isArray(pricingOptions)
+    ) {
+        throw new Error("Pricing options must be a valid object.");
     }
 
-    // 4. Fetch caching pricing for the effective base model.
-    let cachePricing = null;
-
+    // 2. Validate caching configuration before fetching pricing.
     if (cacheOptions !== null) {
+        if (
+            typeof cacheOptions !== "object" ||
+            Array.isArray(cacheOptions)
+        ) {
+            throw new Error("Cache options must be a valid object.");
+        }
+
         if (
             !Number.isInteger(cacheOptions.cacheDurationMinutes) ||
             cacheOptions.cacheDurationMinutes <= 0
@@ -127,6 +86,114 @@ async function optimizeWorkload({
             );
         }
 
+        if (
+            !Number.isFinite(cacheOptions.repeatedPrefixShare) ||
+            cacheOptions.repeatedPrefixShare < 0 ||
+            cacheOptions.repeatedPrefixShare > 1
+        ) {
+            throw new Error(
+                "Repeated prefix share must be between 0 and 1."
+            );
+        }
+
+        if (
+            !Number.isFinite(cacheOptions.cacheWriteShare) ||
+            cacheOptions.cacheWriteShare < 0 ||
+            cacheOptions.cacheWriteShare > 1
+        ) {
+            throw new Error(
+                "Cache write share must be between 0 and 1."
+            );
+        }
+    }
+
+    // 3. Fetch original model pricing.
+    const currentPricing = await getModelPricingForComparison(
+        currentModelId,
+        pricingOptions
+    );
+
+    if (!currentPricing) {
+        throw new Error(
+            `Pricing information is unavailable for model ${currentModelId}.`
+        );
+    }
+
+    // 4. Find cheaper models that meet the quality requirement.
+    const recommendationResult = await recommendCheaperModels({
+        currentModelId,
+        workload,
+        taskType,
+        qualityRequirement,
+        pricingOptions
+    });
+
+    const recommendations = Array.isArray(
+        recommendationResult?.recommendations
+    )
+        ? recommendationResult.recommendations
+        : [];
+
+    let selectedDowngrade = null;
+    let selectedAlternative = null;
+
+    let optimizedPricing = currentPricing;
+    let routedPricing = null;
+
+    let effectiveModelId = currentModelId;
+
+    // 5. Select either full-workload downgrade OR partial routing.
+    // These strategies are mutually exclusive in this implementation.
+    if (routingShare > 0) {
+        selectedAlternative = recommendations[0] || null;
+
+        if (!selectedAlternative?.modelId) {
+            throw new Error(
+                "No suitable cheaper model is available for routing."
+            );
+        }
+
+        routedPricing = await getModelPricingForComparison(
+            selectedAlternative.modelId,
+            pricingOptions
+        );
+
+        if (!routedPricing) {
+            throw new Error(
+                "Pricing information for the selected routing model is unavailable."
+            );
+        }
+    } else {
+        selectedDowngrade = recommendations[0] || null;
+
+        if (selectedDowngrade) {
+            if (!selectedDowngrade.modelId) {
+                throw new Error(
+                    "The selected downgrade recommendation has no model ID."
+                );
+            }
+
+            optimizedPricing = await getModelPricingForComparison(
+                selectedDowngrade.modelId,
+                pricingOptions
+            );
+
+            if (!optimizedPricing) {
+                throw new Error(
+                    "Pricing information for the selected downgrade model is unavailable."
+                );
+            }
+
+            effectiveModelId = selectedDowngrade.modelId;
+        }
+    }
+
+    // 6. Fetch cache pricing for the effective base model.
+    // Caching is subsequently applied only to standard traffic
+    // by calculateCombinedOptimization().
+    let cachePricing = null;
+
+    if (cacheOptions !== null) {
         cachePricing = await getModelPricing(
             effectiveModelId,
             {
@@ -135,9 +202,15 @@ async function optimizeWorkload({
                     cacheOptions.cacheDurationMinutes
             }
         );
+
+        if (!cachePricing) {
+            throw new Error(
+                "Cache pricing is unavailable for the selected model."
+            );
+        }
     }
 
-    // 5. Calculate combined optimization.
+    // 7. Calculate combined optimization.
     const optimization = calculateCombinedOptimization({
         workload,
         currentPricing,
@@ -159,7 +232,7 @@ async function optimizeWorkload({
         cachePricing
     });
 
-    // 6. Return complete optimization results.
+    // 8. Return complete optimization results.
     return {
         currentModelId,
 
@@ -176,9 +249,27 @@ async function optimizeWorkload({
         currentMonthlyCost:
             optimization.baselineMonthlyCost,
 
+        optimizedBaseCost:
+            optimization.optimizedBaseCost,
+
+        preDiscountCost:
+            optimization.preDiscountCost,
+
         optimizedMonthlyCost:
             optimization.optimizedMonthlyCost,
 
+        // Savings from actual optimization techniques.
+        optimizationSavings:
+            optimization.optimizationSavings,
+
+        // Separate Meterline committed-capacity discount.
+        meterlineDiscountRate:
+            optimization.meterlineDiscountRate,
+
+        meterlineDiscount:
+            optimization.meterlineDiscount,
+
+        // Combined savings after the discount.
         monthlySavings:
             optimization.totalMonthlySavings,
 
@@ -188,24 +279,11 @@ async function optimizeWorkload({
         savingsPercentage:
             optimization.savingsPercentage,
 
-        recommendations:
-            recommendationResult.recommendations,
+        recommendations,
 
+        // Individual savings contributions and costs.
         optimizationBreakdown: {
-            modelDowngradeSavings:
-                optimization.modelDowngradeSavings,
-
-            routingSavings:
-                optimization.routingSavings,
-
-            batchSavings:
-                optimization.batchSavings,
-
-            cachingSavings:
-                optimization.cachingSavings,
-
-            meterlineDiscount:
-                optimization.meterlineDiscount,
+            ...optimization.optimizationBreakdown,
 
             preDiscountCost:
                 optimization.preDiscountCost
