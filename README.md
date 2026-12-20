@@ -225,8 +225,8 @@ Example:
 
 ```env
 PORT=5000
-DATABASE_URL=your_supabase_postgresql_connection_string
-GEMINI_API_KEY=your_gemini_api_key
+DATABASE_URL=DatabaseURL
+GEMINI_API_KEY=Api_key
 ```
 
 Do not commit `.env` or expose API credentials publicly.
@@ -292,23 +292,22 @@ Refer to `ARCHITECTURE.md` for the detailed system diagram and data flow.
 
 ## 9. Screenshots
 
-Add at least three screenshots of the working application before submission.
-
-
-
-Replace these placeholders with actual screenshots.
+![Home Page](image-1.png)
+![AI Intake](image-2.png)
+![Workload Configuration](image-3.png)
+![Optimization result 1](image-4.png)
+![Optimization result 2](image-5.png)
+![Lead capture Email Service](image-6.png)
 
 ## 10. Demo Video
 
-**Project demonstration:** [Add demo video link]
-
-The demonstration should cover workload input, AI-assisted intake, cost analysis, optimization recommendations, and report generation.
+**Project demonstration:** https://drive.google.com/file/d/15Z1kaZkw8XVIQCIwEOVsyH4aeEQZIkzo/view?usp=drive_link
 
 ## 11. Live Deployment
 
 **Live Application:** [Add deployed application URL]
 
-**GitHub Repository:** [Add public GitHub repository URL]
+**GitHub Repository:** https://github.com/atharvbhosale11005
 
 ## 12. Key Engineering Decisions
 
