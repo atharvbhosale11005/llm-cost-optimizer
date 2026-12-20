@@ -22,11 +22,11 @@ The LLM is used for workload extraction only. Pricing calculations, model compar
 
 The AI workload intake functionality uses the following active backend files:
 
-| File | Responsibility |
-|---|---|
+| File                                  | Responsibility                                                                                                                  |
+|---------------------------------------|---------------------------------------------------------------------------------------------------------------------------------|
 | `backend/services/aiIntakeService.js` | Contains the system prompt, AI request configuration, response parsing, workload validation, timeout handling, and retry logic. |
-| `backend/services/aiSpendBudget.js` | Calculates and reserves the estimated daily AI usage budget. |
-| `backend/config/db.js` | Provides the PostgreSQL connection used by the budget module. |
+| `backend/services/aiSpendBudget.js`   | Calculates and reserves the estimated daily AI usage budget.                                                                    |
+| `backend/config/db.js`                | Provides the PostgreSQL connection used by the budget module.                                                                   |
 
 The following previously considered files are not part of the active implementation and are intentionally excluded:
 

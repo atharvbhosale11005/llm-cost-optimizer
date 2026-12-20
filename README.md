@@ -305,7 +305,7 @@ Refer to `ARCHITECTURE.md` for the detailed system diagram and data flow.
 
 ## 11. Live Deployment
 
-**Live Application:** [Add deployed application URL]
+**Live Application:** https://llm-cost-optimizer-omega.vercel.app
 
 **GitHub Repository:** https://github.com/atharvbhosale11005
 

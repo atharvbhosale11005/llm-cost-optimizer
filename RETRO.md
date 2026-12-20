@@ -56,23 +56,23 @@ The main lesson was that AI can accelerate development, but responsibility for c
 
 ## 5. Rate yourself on discipline, code quality, design, problem-solving, and product thinking.
 
-**Discipline — [Enter rating]/10**
+**Discipline — 9/10**
 
 I worked on the project across multiple development days and maintained Git commits to record important development milestones. The commit history shows backend initialization, database integration, cost calculation, AI intake, optimization, and frontend development. One improvement area is maintaining more consistent commits across every development day and ensuring that documentation stays updated alongside implementation.
 
-**Code quality — [Enter rating]/10**
+**Code quality — 8/10**
 
 I organized the application into separate frontend and backend areas and divided backend responsibilities across AI services, database configuration, routes, and cost-engine modules. I also created automated tests for important calculation and optimization components. Further improvements include increasing test coverage, reviewing edge cases, and ensuring consistent error handling.
 
-**Design — [Enter rating]/10**
+**Design — 8/10**
 
 The project includes a frontend built with React and Vite. I worked on the application pages and navigation styling. The main design goal was to make workload entry and cost comparison understandable. Further improvements could include better visual consistency, accessibility checks, and performance optimization.
 
-**Problem-solving — [Enter rating]/10**
+**Problem-solving — 7/10**
 
 I worked through database integration, workload validation, cost calculation, AI intake, and frontend integration. Breaking functionality into smaller components and testing them independently helped me identify issues more effectively.
 
-**Product thinking — [Enter rating]/10**
+**Product thinking — 8/10**
 
 I approached the application as a tool that should help users understand their current LLM spending and identify potential savings. The project combines workload intake, cost estimation, optimization recommendations, and a business-oriented use case for Meterline. I learned that a useful product must provide understandable results, explain trade-offs, and avoid presenting misleading savings estimates.
 

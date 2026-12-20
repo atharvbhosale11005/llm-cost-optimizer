@@ -23,32 +23,32 @@ The following test files are present in the backend project structure.
 
 ### Cost Engine Tests
 
-| Test file | Testing area |
-|---|---|
-| `backend/cost-engine/costCalculator.test.js` | Unit tests for workload cost calculations and input validation. |
-| `backend/cost-engine/combinedOptimizer.test.js` | Tests for combined optimization logic. |
-| `backend/cost-engine/meterlineDiscount.test.js` | Tests for Meterline discount calculations. |
-| `backend/cost-engine/routingOptimizer.test.js` | Tests for model routing optimization. |
+| Test file                                       | Testing area                                                    |
+|-------------------------------------------------|-----------------------------------------------------------------|
+| `backend/cost-engine/costCalculator.test.js`    | Unit tests for workload cost calculations and input validation. |
+| `backend/cost-engine/combinedOptimizer.test.js` | Tests for combined optimization logic.                          |
+| `backend/cost-engine/meterlineDiscount.test.js` | Tests for Meterline discount calculations.                      |
+| `backend/cost-engine/routingOptimizer.test.js`  | Tests for model routing optimization.                           |
 
 ### Cost Engine Integration Tests
 
-| Test file | Testing area |
-|---|---|
-| `backend/cost-engine/costCalculator.integration.test.js` | Integration testing for cost calculation functionality. |
-| `backend/cost-engine/optimizationService.integration.test.js` | Integration testing for the optimization service. |
-| `backend/cost-engine/recommendationService.integration.test.js` | Integration testing for recommendation functionality. |
+| Test file                                                       | Testing area                                             |
+|-----------------------------------------------------------------|--------------------------------------------------------- |
+| `backend/cost-engine/costCalculator.integration.test.js`        | Integration testing for cost calculation functionality.  |
+| `backend/cost-engine/optimizationService.integration.test.js`   | Integration testing for the optimization service.        |
+| `backend/cost-engine/recommendationService.integration.test.js` | Integration testing for recommendation functionality.    |
 
 ### AI Intake Tests
 
-| Test file | Testing area |
-|---|---|
+| Test file                                  | Testing area                                             |
+|--------------------------------------------|----------------------------------------------------------|
 | `backend/services/aiIntakeService.test.js` | Tests for AI-assisted workload intake service behaviour. |
-| `backend/routes/intakeRoutes.test.js` | Tests for workload intake route behaviour. |
+| `backend/routes/intakeRoutes.test.js`      | Tests for workload intake route behaviour.               |
 
 ### API Integration Tests
 
-| Test file | Testing area |
-|---|---|
+| Test file                                | Testing area                                       |
+|------------------------------------------|----------------------------------------------------|
 | `backend/routes/api.integration.test.js` | Integration testing for backend API functionality. |
 
 ## 3. Important Test Scenarios

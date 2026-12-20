@@ -20,15 +20,15 @@ These figures are planning assumptions. Actual revenue and margin would depend o
 ## 2. Customer Acquisition Cost (CAC)
 
 The initial acquisition strategy is organic and uses the channels described in GTM.md. I assign an estimated value to founder time even when no advertising money is spent.
-
-| Channel | Estimated acquisition effort/cost | Target customers | Estimated CAC |
-|---|---:|---:|---:|
-| Hacker News and Reddit | $300 | 5 | $60 |
-| MLOps and AI engineering communities | $400 | 5 | $80 |
-| Direct founder outreach | $600 | 6 | $100 |
-| X and technical content | $300 | 4 | $75 |
-| Referrals and shared reports | $200 | 5 | $40 |
-| **Total** | **$1,800** | **25** | **$72 average** |
+1. Total Acquisition Budget: $1,800 estimated for customer acquisition.
+2. Target Customers: 25 customers across five marketing channels.
+3. Average Customer Acquisition Cost (CAC): $72 per customer.
+4. Most Cost-Effective Channel: Referrals and shared reports, with an estimated CAC of $40.
+5. Highest Acquisition Cost: Direct founder outreach, with an estimated CAC of $100.
+6. Community Marketing: Hacker News, Reddit, and MLOps communities help reach targeted AI and engineering professionals.
+7. Content Marketing: X (Twitter) and technical content help build brand awareness and attract potential users.
+8. Growth Strategy: Combining community engagement, direct outreach, content marketing, and referrals diversifies customer acquisition.
+Overall: The strategy aims to acquire 25 target customers with a total estimated budget of $1,800 and an average CAC of $72.
 
 These are estimated channel budgets, including the value of time spent creating content, engaging with communities, and contacting prospects. They are not measured acquisition results.
 
@@ -57,14 +57,14 @@ At a 2% report-to-customer conversion rate, acquiring 53 customers would require
 
 A possible growth target is:
 
-| Period | Cumulative paying customers |
-|---|---:|
-| Months 1–3 | 3 |
-| Months 4–6 | 10 |
-| Months 7–9 | 20 |
-| Months 10–12 | 32 |
-| Months 13–15 | 43 |
-| Months 16–18 | 53 |
+| Period       | Cumulative paying customers |
+|--------------|-----------------------------|
+| Months 1–3   | 3                           |
+| Months 4–6   | 10                          |
+| Months 7–9   | 20                          |
+| Months 10–12 | 32                          |
+| Months 13–15 | 43                          |
+| Months 16–18 | 53                          |
 
 This is an ambitious target, not a forecast. It assumes customers maintain the required routed API spend and that Meterline can deliver the assumed net revenue and gross margin.
 

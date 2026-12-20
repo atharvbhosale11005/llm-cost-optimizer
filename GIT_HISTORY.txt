@@ -1,0 +1,13 @@
+358ca2c | Atharv Bhosale | 2026-12-20 | deploy changes
+d57aa73 | Atharv Bhosale | 2026-12-20 | chore: prepare project for deployment
+b1e69d5 | Atharv Bhosale | 2026-12-20 | Frontend modified, Documentation added, cost-engine Optimization Done
+904b769 | Atharv Bhosale | 2026-12-19 | Project final stages done
+b8cb11b | Atharv Bhosale | 2026-12-19 | Navbar css added
+520aeba | Atharv Bhosale | 2026-12-17 | Frontend Created and resolved the AI intake and workload feature
+6340a1a | Atharv Bhosale | 2026-12-17 | cost engine optimization done
+866a67a | Atharv Bhosale | 2026-12-16 | Ai intake and budget validation implemented and tested
+ed581a5 | Atharv Bhosale | 2026-12-15 | prompt catching cost calculation added
+ca20ff5 | Atharv Bhosale | 2026-12-15 | Integrated database with cost calculator
+8b6c080 | Atharv Bhosale | 2026-12-15 |  validated LLM workload cost calculator added
+f011cd2 | Atharv Bhosale | 2026-12-15 | feat: integrate Express backend with Supabase PostgreSQL
+71f9493 | Atharv Bhosale | 2026-12-15 | chore: initialize frontend and backend project
