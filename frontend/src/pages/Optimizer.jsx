@@ -138,30 +138,72 @@ function Optimizer() {
         toast.success("Saved workload details cleared.");
     };
 
-    // Match AI provider/model names against the actual model catalogue.
+    // Normalize provider and model names before comparing them with the catalogue.
+    const normalizeCatalogueValue = (value) =>
+        String(value ?? "")
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "");
+
     const findModelId = (providerName, modelName) => {
-    const normalizedProvider = providerName?.trim().toLowerCase();
-    const normalizedModel = modelName?.trim().toLowerCase();
+        const normalizedModel = normalizeCatalogueValue(modelName);
+        const normalizedProvider = normalizeCatalogueValue(providerName);
 
-    return models.find((model) => {
-        const dbProvider = model.provider_name?.trim().toLowerCase();
-        const dbModel = model.model_name?.trim().toLowerCase();
+        if (!normalizedModel || models.length === 0) return "";
 
-        const providerMatches =
-            dbProvider === normalizedProvider ||
-            (normalizedProvider === "google" && dbProvider === "google gemini");
-
-        return (
-            providerMatches &&
-            dbModel === normalizedModel
+        // First match the model name. This avoids provider-alias differences
+        // such as "Google" versus "Google Gemini".
+        const nameMatches = models.filter(
+            (model) =>
+                normalizeCatalogueValue(model.model_name) === normalizedModel
         );
-    })?.id || "";
-};
+
+        if (nameMatches.length === 1) {
+            return String(nameMatches[0].id);
+        }
+
+        // If model names are duplicated, use the provider to disambiguate.
+        if (nameMatches.length > 1 && normalizedProvider) {
+            const providerAliases = {
+                anthropic: ["anthropic", "claude"],
+                claude: ["anthropic", "claude"],
+                openai: ["openai"],
+                google: ["google", "gemini"],
+                googlegemini: ["google", "gemini"],
+                gemini: ["google", "gemini"],
+                deepseek: ["deepseek"],
+                mistral: ["mistral"],
+                groq: ["groq"]
+            };
+
+            const aliases = providerAliases[normalizedProvider] || [normalizedProvider];
+            const providerMatch = nameMatches.find((model) => {
+                const catalogueProvider = normalizeCatalogueValue(model.provider_name);
+                return aliases.some((alias) => catalogueProvider.includes(alias));
+            });
+
+            return providerMatch ? String(providerMatch.id) : "";
+        }
+
+        // A provider may be omitted or named differently by the AI. A unique
+        // exact model-name match is safe; ambiguous matches remain unselected.
+        return "";
+    };
 
     // Convert the backend AI intake response into editable form rows.
 
     const handleAIIntake = async (event) => {
     event.preventDefault();
+
+    if (loadingModels) {
+        toast.info("Please wait while the model catalogue loads.");
+        return;
+    }
+
+    if (models.length === 0) {
+        toast.error("The model catalogue is empty. Please check the backend connection.");
+        return;
+    }
 
     if (!aiText.trim()) {
         toast.warning("Please describe your AI workload.");
@@ -212,41 +254,52 @@ function Optimizer() {
             return;
         }
 
-        const reviewedWorkloads = parsedWorkloads.map((item) => ({
-            ...createEmptyWorkload(),
-
-            name: item.name || "",
-
-            currentModelId: findModelId(
+        const reviewedWorkloads = parsedWorkloads.map((item) => {
+            const matchedModelId = findModelId(
                 item.providerName,
                 item.modelName
-            ),
+            );
 
-            requestsPerMonth: item.requestsPerMonth ?? "",
-            inputTokensPerRequest: item.inputTokensPerRequest ?? "",
-            outputTokensPerRequest: item.outputTokensPerRequest ?? "",
+            if (!matchedModelId) {
+                console.warn("AI model could not be matched to the catalogue:", {
+                    providerName: item.providerName,
+                    modelName: item.modelName,
+                    availableModels: models.map((model) => ({
+                        id: model.id,
+                        provider: model.provider_name,
+                        model: model.model_name
+                    }))
+                });
+            }
 
-            taskType: item.taskType || "chat",
+            const repeatedPrefixShare = item.repeatedPrefixShare ?? 0;
+            const cacheWriteShare = item.cacheWriteShare ?? 0;
+            const cacheDurationMinutes =
+                item.cacheDurationMinutes ?? item.cacheDuration ?? 5;
 
-            qualityRequirement:
-                item.qualityRequirement || "good_enough",
-
-            repeatedPrefixShare:
-                item.repeatedPrefixShare ?? 0,
-
-            batchShare: item.batchShare ?? 0,
-
-            inferredFields: Array.isArray(item.inferredFields)
-                ? item.inferredFields
-                : [],
-
-            missingFields: Array.isArray(item.missingFields)
-                ? item.missingFields
-                : [],
-
-            cachingEnabled:
-                Number(item.repeatedPrefixShare) > 0
-        }));
+            return {
+                ...createEmptyWorkload(),
+                name: item.name || "",
+                currentModelId: matchedModelId,
+                requestsPerMonth: item.requestsPerMonth ?? "",
+                inputTokensPerRequest: item.inputTokensPerRequest ?? "",
+                outputTokensPerRequest: item.outputTokensPerRequest ?? "",
+                taskType: item.taskType || "chat",
+                qualityRequirement: item.qualityRequirement || "good_enough",
+                repeatedPrefixShare,
+                cacheWriteShare,
+                cacheDurationMinutes,
+                batchShare: item.batchShare ?? 0,
+                routingShare: item.routingShare ?? 0,
+                cachingEnabled: Number(repeatedPrefixShare) > 0,
+                inferredFields: Array.isArray(item.inferredFields)
+                    ? item.inferredFields
+                    : [],
+                missingFields: Array.isArray(item.missingFields)
+                    ? item.missingFields
+                    : []
+            };
+        });
 
         setWorkloads(reviewedWorkloads);
 
@@ -463,9 +516,11 @@ function Optimizer() {
             </span>
         ) : null;
 
+
+
     return (
         <main className="optimizer-page">
-            <div className="container py-5 optimizer-container">
+            <div className="container py-4 py-md-5 optimizer-container">
 
                 {/* PAGE HEADER */}
                 <header className="optimizer-header d-flex flex-wrap justify-content-between align-items-end gap-3">
@@ -505,92 +560,231 @@ function Optimizer() {
                 </header>
 
                 {/* AI INTAKE */}
-                <section
-                    className="optimizer-ai-card mb-5"
-                    aria-labelledby="ai-intake-heading"
-                >
-                    <div className="optimizer-ai-header">
-                        <div className="optimizer-ai-icon" aria-hidden="true">
-                            <svg
-                                width="20"
-                                height="20"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            >
-                                <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
-                            </svg>
-                        </div>
+                <div className="optimizer-ai-wrapper mb-5">
+                    <section
+                        className={`optimizer-ai-card${
+                            parsing ? " is-parsing" : ""
+                        }${aiReviewReady ? " is-ready" : ""}`}
+                        aria-labelledby="ai-intake-heading"
+                        aria-busy={parsing}
+                    >
+                        <div className="optimizer-ai-accent" aria-hidden="true" />
+                        <div className="optimizer-ai-glow" aria-hidden="true" />
 
-                        <div>
-                            <h2
-                                id="ai-intake-heading"
-                                className="optimizer-ai-title mb-1"
-                            >
-                                AI-Powered Workload Intake
-                            </h2>
-                            <p className="optimizer-ai-subtitle mb-0">
-                                Describe your AI workload in plain English. AI
-                                will extract structured parameters for your review.
-                            </p>
-                        </div>
-                    </div>
+                        <div className="optimizer-ai-body">
+                            <div className="optimizer-ai-header">
+                                <div className="optimizer-ai-header-main">
+                                    <div className="optimizer-ai-icon" aria-hidden="true">
+                                        <svg
+                                            width="21"
+                                            height="21"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth="2"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                        >
+                                            <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+                                        </svg>
+                                    </div>
 
-                    <form onSubmit={handleAIIntake}>
-                        <label
-                            htmlFor="ai-workload-input"
-                            className="visually-hidden"
-                        >
-                            Describe your AI workload
-                        </label>
-                        <textarea
-                            id="ai-workload-input"
-                            className="form-control optimizer-ai-textarea mb-3"
-                            rows="4"
-                            maxLength="8000"
-                            value={aiText}
-                            onChange={(event) => setAiText(event.target.value)}
-                            placeholder="Example: We run a support bot using GPT-4-class models, approximately 40,000 chats per month, with a long system prompt. We also run a nightly job that tags 200,000 tickets."
-                        />
+                                    <div>
+                                        <div className="optimizer-ai-title-row">
+                                            <h2
+                                                id="ai-intake-heading"
+                                                className="optimizer-ai-title mb-0"
+                                            >
+                                                AI-Powered Workload Intake
+                                            </h2>
+                                            <span className="optimizer-ai-pill">
+                                                Smart Parse
+                                            </span>
+                                        </div>
+                                        <p className="optimizer-ai-subtitle mb-0">
+                                            Describe your AI workload in plain English (or paste JSON).
+                                            AI will extract structured parameters for your review.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
 
-                        <div className="d-flex justify-content-between align-items-center flex-wrap gap-3">
-                            <span className="optimizer-char-count">
-                                {aiText.length} / 8,000 characters
-                            </span>
+                            <div className="optimizer-ai-hints" aria-hidden="true">
+                                <span className="optimizer-ai-hint-label">Include:</span>
+                                <span className="optimizer-ai-chip">Model names</span>
+                                <span className="optimizer-ai-chip">Monthly requests</span>
+                                <span className="optimizer-ai-chip">Token estimates</span>
+                                <span className="optimizer-ai-chip">Caching &amp; batching</span>
+                            </div>
 
-                            <button
-                                type="submit"
-                                className="optimizer-ai-btn"
-                                disabled={parsing}
-                            >
-                                {parsing && (
-                                    <span
-                                        className="spinner-border spinner-border-sm"
+                            <form onSubmit={handleAIIntake}>
+                                <label
+                                    htmlFor="ai-workload-input"
+                                    className="visually-hidden"
+                                >
+                                    Describe your AI workload
+                                </label>
+
+                                <div className="optimizer-ai-input-shell">
+                                    <textarea
+                                        id="ai-workload-input"
+                                        className="form-control optimizer-ai-textarea"
+                                        rows="4"
+                                        maxLength="8000"
+                                        value={aiText}
+                                        onChange={(event) => setAiText(event.target.value)}
+                                        placeholder="Example: We run a support bot using GPT-4-class models, approximately 40,000 chats per month, with a long system prompt. We also run a nightly job that tags 200,000 tickets."
+                                    />
+
+                                    <div
+                                        className="optimizer-ai-scan-bar"
                                         aria-hidden="true"
                                     />
-                                )}
-                                {parsing ? "Analyzing..." : "Extract Workloads"}
-                            </button>
-                        </div>
-                    </form>
 
-                    {aiMessage && (
-                        <div
-                            className={`optimizer-ai-alert mt-3 ${
-                                aiReviewReady
-                                    ? "optimizer-ai-alert-success"
-                                    : "optimizer-ai-alert-warning"
-                            }`}
-                            role="status"
-                            aria-live="polite"
-                        >
-                            {aiMessage}
+                                    <div className="optimizer-ai-input-footer">
+                                        <div className="optimizer-ai-meter">
+                                            <div
+                                                className="optimizer-ai-meter-track"
+                                                aria-hidden="true"
+                                            >
+                                                <div
+                                                    className="optimizer-ai-meter-fill"
+                                                    style={{
+                                                        "--char-ratio": Math.min(aiText.length / 8000, 1)
+                                                    }}
+                                                />
+                                            </div>
+                                            <span className="optimizer-char-count">
+                                                {aiText.length.toLocaleString()} / 8,000 characters
+                                            </span>
+                                        </div>
+
+                                        <button
+                                            type="submit"
+                                            className="optimizer-ai-btn"
+                                            disabled={parsing}
+                                        >
+                                            {parsing ? (
+                                                <span
+                                                    className="spinner-border spinner-border-sm"
+                                                    aria-hidden="true"
+                                                />
+                                            ) : (
+                                                <svg
+                                                    width="15"
+                                                    height="15"
+                                                    viewBox="0 0 24 24"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    strokeWidth="2.2"
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                    aria-hidden="true"
+                                                >
+                                                    <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+                                                </svg>
+                                            )}
+                                            <span>
+                                                {parsing ? "Analyzing..." : "Extract Workloads"}
+                                            </span>
+                                            {!parsing && (
+                                                <span
+                                                    className="optimizer-ai-btn-arrow"
+                                                    aria-hidden="true"
+                                                >
+                                                    →
+                                                </span>
+                                            )}
+                                        </button>
+                                    </div>
+                                </div>
+                            </form>
+
+                            <ol
+                                className="optimizer-ai-flow"
+                                aria-label="AI intake workflow steps"
+                            >
+                                <li
+                                    className={`optimizer-ai-step${
+                                        !parsing && !aiReviewReady ? " is-active" : " is-done"
+                                    }`}
+                                >
+                                    <span className="optimizer-ai-step-dot" aria-hidden="true">
+                                        1
+                                    </span>
+                                    <span>Describe workload</span>
+                                </li>
+                                <li className="optimizer-ai-step-line" aria-hidden="true" />
+                                <li
+                                    className={`optimizer-ai-step${
+                                        parsing ? " is-active" : aiReviewReady ? " is-done" : ""
+                                    }`}
+                                >
+                                    <span className="optimizer-ai-step-dot" aria-hidden="true">
+                                        2
+                                    </span>
+                                    <span>AI extracts fields</span>
+                                </li>
+                                <li className="optimizer-ai-step-line" aria-hidden="true" />
+                                <li
+                                    className={`optimizer-ai-step${
+                                        aiReviewReady ? " is-active" : ""
+                                    }`}
+                                >
+                                    <span className="optimizer-ai-step-dot" aria-hidden="true">
+                                        3
+                                    </span>
+                                    <span>Review &amp; calculate</span>
+                                </li>
+                            </ol>
+
+                            {aiMessage && (
+                                <div
+                                    className={`optimizer-ai-alert mt-3 ${
+                                        aiReviewReady
+                                            ? "optimizer-ai-alert-success"
+                                            : "optimizer-ai-alert-warning"
+                                    }`}
+                                    role="status"
+                                    aria-live="polite"
+                                >
+                                    <span className="optimizer-ai-alert-icon" aria-hidden="true">
+                                        {aiReviewReady ? (
+                                            <svg
+                                                width="18"
+                                                height="18"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                strokeWidth="2.2"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                            >
+                                                <path d="M20 6 9 17l-5-5" />
+                                            </svg>
+                                        ) : (
+                                            <svg
+                                                width="18"
+                                                height="18"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                strokeWidth="2.2"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                            >
+                                                <path d="M12 9v4" />
+                                                <path d="M12 17h.01" />
+                                                <path d="m10.29 3.86-8.48 14.7A2 2 0 0 0 3.53 21h16.94a2 2 0 0 0 1.72-2.44L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+                                            </svg>
+                                        )}
+                                    </span>
+                                    <span>{aiMessage}</span>
+                                </div>
+                            )}
                         </div>
-                    )}
-                </section>
+                    </section>
+                </div>
 
                 {/* MANUAL WORKLOAD FORM */}
                 <form
@@ -599,7 +793,7 @@ function Optimizer() {
                 >
                     <div className="optimizer-toolbar d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
                         <div>
-                            <div className="d-flex align-items-center gap-2">
+                            <div className="d-flex align-items-center gap-2 flex-wrap">
                                 <h2
                                     id="workload-config-heading"
                                     className="optimizer-section-title mb-0"

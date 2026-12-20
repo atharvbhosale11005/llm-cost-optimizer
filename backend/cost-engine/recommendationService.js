@@ -6,7 +6,8 @@ const {
 } = require("./costCalculator");
 
 const {
-    getModelPricingForComparison
+    getModelPricingForComparison,
+    validatePricingOptions
 } = require("./pricingService");
 
 const QUALITY_REQUIREMENTS = {
@@ -55,7 +56,6 @@ async function recommendCheaperModels({
     qualityRequirement,
     pricingOptions = {}
 }) {
-    // 1. Validate required inputs.
     if (
         !currentModelId ||
         !workload ||
@@ -78,15 +78,12 @@ async function recommendCheaperModels({
         throw new Error("Invalid quality requirement.");
     }
 
-    if (
-        !pricingOptions ||
-        typeof pricingOptions !== "object" ||
-        Array.isArray(pricingOptions)
-    ) {
-        throw new Error("Pricing options must be a valid object.");
-    }
+    // Always validate and normalize pricing options once.
+    // Default mode is auto, while explicit peak/off_peak overrides
+    // remain supported.
+    const normalizedPricingOptions =
+        validatePricingOptions(pricingOptions);
 
-    // 2. Fetch the current model and its task classification.
     const currentModelQuery = `
         SELECT
             m.id,
@@ -133,24 +130,17 @@ async function recommendCheaperModels({
         );
     }
 
-    // 3. Ensure the current model meets the selected quality requirement.
     if (!eligibleTiers.includes(currentModel.quality_tier)) {
         throw new Error(
             "The current model does not meet the selected quality requirement for this task."
         );
     }
 
-    // 4. Calculate the original workload cost.
+    // Resolve the current model's own pricing tier.
     const currentPricing = await getModelPricingForComparison(
         currentModelId,
-        pricingOptions
+        normalizedPricingOptions
     );
-
-    if (!currentPricing) {
-        throw new Error(
-            "Current model pricing is unavailable."
-        );
-    }
 
     const currentCost = calculateWorkloadCost(
         workload,
@@ -162,7 +152,6 @@ async function recommendCheaperModels({
         currentModel.model_name
     );
 
-    // 5. Find eligible active alternative models for the same task.
     const candidateQuery = `
         SELECT DISTINCT
             m.id,
@@ -192,14 +181,12 @@ async function recommendCheaperModels({
         ]
     );
 
-    // 6. Calculate the cost of each eligible candidate.
     const recommendations = [];
 
     for (const candidate of candidateResult.rows) {
         const candidateTierRank =
             QUALITY_TIER_RANK[candidate.quality_tier];
 
-        // Do not recommend a candidate above the current model's tier.
         if (
             !candidateTierRank ||
             candidateTierRank > currentTierRank
@@ -210,27 +197,28 @@ async function recommendCheaperModels({
         let candidatePricing;
 
         try {
+            // Automatic tier resolution happens independently
+            // for every candidate model.
+            const candidatePricingOptions = {
+                ...normalizedPricingOptions,
+                pricingTier: "auto"
+            };
+
             candidatePricing = await getModelPricingForComparison(
                 candidate.id,
-                pricingOptions
+                candidatePricingOptions
             );
         } catch (error) {
             // Skip candidates with no active pricing.
-            // Do not suppress unrelated database or application errors.
+            // Do not hide ambiguous pricing or database errors.
             if (
-                error.message &&
-                error.message.startsWith(
-                    "No active pricing record found"
-                )
+                error.message ===
+                "No active pricing record found for this model."
             ) {
                 continue;
             }
 
             throw error;
-        }
-
-        if (!candidatePricing) {
-            continue;
         }
 
         const candidateCost = calculateWorkloadCost(
@@ -246,7 +234,6 @@ async function recommendCheaperModels({
         const monthlySavings =
             currentMonthlyCost - candidateMonthlyCost;
 
-        // Recommend only genuinely cheaper alternatives.
         if (monthlySavings <= 0) {
             continue;
         }
@@ -266,17 +253,12 @@ async function recommendCheaperModels({
             providerName: candidate.provider_name,
             modelCategory: candidate.model_category,
             qualityTier: candidate.quality_tier,
-
             monthlyCost: roundCost(candidateMonthlyCost),
-
             monthlySavings: roundCost(monthlySavings),
-
             savingsPercentage: roundCost(savingsPercentage)
         });
     }
 
-    // 7. Rank candidates by quality first, then savings.
-    // This avoids automatically preferring the lowest-quality model.
     recommendations.sort((a, b) => {
         const tierDifference =
             QUALITY_TIER_RANK[b.qualityTier] -
@@ -289,7 +271,6 @@ async function recommendCheaperModels({
         return b.monthlySavings - a.monthlySavings;
     });
 
-    // 8. Return up to three candidates.
     const topRecommendations =
         recommendations.slice(0, 3);
 
@@ -303,15 +284,10 @@ async function recommendCheaperModels({
         },
 
         taskType,
-
         qualityRequirement,
-
         recommendations: topRecommendations,
-
         totalEligibleAlternatives: recommendations.length,
-
-        candidateComparisonCount:
-            topRecommendations.length
+        candidateComparisonCount: topRecommendations.length
     };
 }
 

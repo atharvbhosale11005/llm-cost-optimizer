@@ -68,7 +68,7 @@ async function optimizeWorkload({
         throw new Error("Pricing options must be a valid object.");
     }
 
-    // 2. Validate caching configuration before fetching pricing.
+    // 2. Validate cache configuration.
     if (cacheOptions !== null) {
         if (
             typeof cacheOptions !== "object" ||
@@ -107,7 +107,15 @@ async function optimizeWorkload({
         }
     }
 
-    // 3. Fetch original model pricing.
+    // 3. Determine whether caching is actually being used.
+    const cachingEnabled =
+        cacheOptions !== null &&
+        (
+            cacheOptions.repeatedPrefixShare > 0 ||
+            cacheOptions.cacheWriteShare > 0
+        );
+
+    // 4. Fetch original model pricing.
     const currentPricing = await getModelPricingForComparison(
         currentModelId,
         pricingOptions
@@ -119,7 +127,7 @@ async function optimizeWorkload({
         );
     }
 
-    // 4. Find cheaper models that meet the quality requirement.
+    // 5. Find cheaper models meeting the quality requirement.
     const recommendationResult = await recommendCheaperModels({
         currentModelId,
         workload,
@@ -142,8 +150,7 @@ async function optimizeWorkload({
 
     let effectiveModelId = currentModelId;
 
-    // 5. Select either full-workload downgrade OR partial routing.
-    // These strategies are mutually exclusive in this implementation.
+    // 6. Select downgrade OR partial routing.
     if (routingShare > 0) {
         selectedAlternative = recommendations[0] || null;
 
@@ -188,20 +195,24 @@ async function optimizeWorkload({
         }
     }
 
-    // 6. Fetch cache pricing for the effective base model.
-    // Caching is subsequently applied only to standard traffic
-    // by calculateCombinedOptimization().
+    // 7. Fetch cache pricing ONLY when caching is actually enabled.
     let cachePricing = null;
 
-    if (cacheOptions !== null) {
-        cachePricing = await getModelPricing(
-            effectiveModelId,
-            {
-                ...pricingOptions,
-                cacheDurationMinutes:
-                    cacheOptions.cacheDurationMinutes
-            }
-        );
+    if (cachingEnabled) {
+        try {
+            cachePricing = await getModelPricing(
+                effectiveModelId,
+                {
+                    ...pricingOptions,
+                    cacheDurationMinutes:
+                        cacheOptions.cacheDurationMinutes
+                }
+            );
+        } catch (error) {
+            throw new Error(
+                `Caching is unavailable for the selected model and duration: ${error.message}`
+            );
+        }
 
         if (!cachePricing) {
             throw new Error(
@@ -210,7 +221,7 @@ async function optimizeWorkload({
         }
     }
 
-    // 7. Calculate combined optimization.
+    // 8. Calculate combined optimization.
     const optimization = calculateCombinedOptimization({
         workload,
         currentPricing,
@@ -219,20 +230,21 @@ async function optimizeWorkload({
         routingShare,
         batchShare,
 
-        cacheOptions: cacheOptions === null
-            ? null
-            : {
+        // Pass null when caching is not actually being used.
+        cacheOptions: cachingEnabled
+            ? {
                 repeatedPrefixShare:
                     cacheOptions.repeatedPrefixShare,
 
                 cacheWriteShare:
                     cacheOptions.cacheWriteShare
-            },
+            }
+            : null,
 
         cachePricing
     });
 
-    // 8. Return complete optimization results.
+    // 9. Return complete optimization results.
     return {
         currentModelId,
 
@@ -258,18 +270,15 @@ async function optimizeWorkload({
         optimizedMonthlyCost:
             optimization.optimizedMonthlyCost,
 
-        // Savings from actual optimization techniques.
         optimizationSavings:
             optimization.optimizationSavings,
 
-        // Separate Meterline committed-capacity discount.
         meterlineDiscountRate:
             optimization.meterlineDiscountRate,
 
         meterlineDiscount:
             optimization.meterlineDiscount,
 
-        // Combined savings after the discount.
         monthlySavings:
             optimization.totalMonthlySavings,
 
@@ -281,7 +290,6 @@ async function optimizeWorkload({
 
         recommendations,
 
-        // Individual savings contributions and costs.
         optimizationBreakdown: {
             ...optimization.optimizationBreakdown,
 

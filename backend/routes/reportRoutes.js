@@ -1,4 +1,3 @@
-
 const express = require("express");
 const router = express.Router();
 
@@ -59,8 +58,19 @@ function getBaseUrl(req) {
     return `${req.protocol}://${req.get("host")}`;
 }
 
+// Safely get a workload name, including for malformed input.
 function getWorkloadName(line, index) {
-    return line.name || `Workload ${index + 1}`;
+    if (
+        line &&
+        typeof line === "object" &&
+        !Array.isArray(line) &&
+        typeof line.name === "string" &&
+        line.name.trim().length > 0
+    ) {
+        return line.name.trim();
+    }
+
+    return `Workload ${index + 1}`;
 }
 
 // Validate an individual workload line.
@@ -399,12 +409,16 @@ router.post("/", async (req, res) => {
                         ...result.value
                     });
                 } else {
+                    // Return input-validation details, but do not expose
+                    // internal optimizer/database exception messages publicly.
+                    const validationError =
+                        validateWorkloadLine(line, index);
+
                     failedWorkloads.push({
                         lineNumber: index + 1,
                         workloadName: getWorkloadName(line, index),
-                        message:
-                            result.reason?.message ||
-                            "Unable to calculate this workload."
+                        message: validationError ||
+                            "Unable to calculate this workload. Please review the inputs and try again."
                     });
                 }
             });

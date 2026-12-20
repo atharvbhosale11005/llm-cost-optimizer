@@ -1,6 +1,19 @@
 
 const pool = require("../config/db");
 
+const VALID_TIERS = ["standard", "peak", "off_peak"];
+const VALID_TIER_MODES = ["auto", ...VALID_TIERS];
+
+function validateModelId(modelId) {
+    if (
+        modelId === null ||
+        modelId === undefined ||
+        String(modelId).trim() === ""
+    ) {
+        throw new Error("Model ID is required.");
+    }
+}
+
 function validatePricingOptions(options = {}) {
     if (
         !options ||
@@ -11,15 +24,21 @@ function validatePricingOptions(options = {}) {
     }
 
     const {
-        pricingTier = "standard",
+        pricingTier = "auto",
+        deepSeekPricingTier = "off_peak",
         date = new Date().toISOString().slice(0, 10)
     } = options;
 
-    if (!["standard", "peak", "off_peak"].includes(pricingTier)) {
+    if (!VALID_TIER_MODES.includes(pricingTier)) {
         throw new Error("Invalid pricing tier.");
     }
 
-    // Validate both the format and the actual calendar date.
+    if (!["peak", "off_peak"].includes(deepSeekPricingTier)) {
+        throw new Error(
+            "DeepSeek pricing tier must be peak or off_peak."
+        );
+    }
+
     if (
         typeof date !== "string" ||
         !/^\d{4}-\d{2}-\d{2}$/.test(date)
@@ -36,198 +55,72 @@ function validatePricingOptions(options = {}) {
         throw new Error("Invalid pricing date. Use YYYY-MM-DD.");
     }
 
-    return { pricingTier, date };
-}
-
-function validateModelId(modelId) {
-    if (
-        modelId === null ||
-        modelId === undefined ||
-        String(modelId).trim() === ""
-    ) {
-        throw new Error("Model ID is required.");
-    }
-}
-
-/**
- * Fetch one active pricing record for a model.
- *
- * Cache duration:
- * - null: standard non-cache pricing record
- * - positive integer: matching cache-write duration
- */
-async function getModelPricing(modelId, options = {}) {
-    validateModelId(modelId);
-
-    const {
+    return {
         pricingTier,
+        deepSeekPricingTier,
         date
-    } = validatePricingOptions(options);
+    };
+}
 
-    const {
-        cacheDurationMinutes = null
-    } = options;
-
+function validateCacheDuration(cacheDurationMinutes) {
     if (
-        cacheDurationMinutes !== null &&
-        (
-            !Number.isInteger(cacheDurationMinutes) ||
-            cacheDurationMinutes <= 0
-        )
+        !Number.isInteger(cacheDurationMinutes) ||
+        cacheDurationMinutes <= 0
     ) {
         throw new Error(
             "Cache duration must be a positive integer."
         );
     }
-
-    const query = `
-        SELECT
-            id,
-            model_id,
-            input_price_per_million,
-            output_price_per_million,
-            cached_input_price_per_million,
-            batch_input_price_per_million,
-            batch_output_price_per_million,
-            cache_write_price_per_million,
-            cache_write_duration_minutes,
-            pricing_tier,
-            effective_from,
-            effective_to,
-            source_url,
-            checked_on
-        FROM pricing
-        WHERE model_id = $1
-          AND pricing_tier = $2
-          AND cache_write_duration_minutes
-              IS NOT DISTINCT FROM $3
-          AND effective_from <= $4
-          AND (
-              effective_to IS NULL
-              OR effective_to >= $4
-          )
-    `;
-
-    const result = await pool.query(query, [
-        modelId,
-        pricingTier,
-        cacheDurationMinutes,
-        date
-    ]);
-
-    if (result.rows.length === 0) {
-        throw new Error(
-            "No active pricing record found for this model and configuration."
-        );
-    }
-
-    if (result.rows.length > 1) {
-        throw new Error(
-            "Multiple active pricing records found. Pricing data is ambiguous."
-        );
-    }
-
-    const pricing = result.rows[0];
-
-    // Validate cached pricing when a cache-specific record is requested.
-    if (cacheDurationMinutes !== null) {
-        if (
-            pricing.cached_input_price_per_million === null ||
-            pricing.cached_input_price_per_million === undefined
-        ) {
-            throw new Error(
-                "Cached input pricing is unavailable for this model."
-            );
-        }
-
-        if (
-            pricing.cache_write_price_per_million === null ||
-            pricing.cache_write_price_per_million === undefined
-        ) {
-            throw new Error(
-                "Cache write pricing is unavailable for this model."
-            );
-        }
-
-        if (
-            Number(pricing.cache_write_duration_minutes) !==
-            cacheDurationMinutes
-        ) {
-            throw new Error(
-                "Returned cache pricing does not match the requested duration."
-            );
-        }
-    }
-
-    return pricing;
 }
 
-/**
- * Fetch standard pricing for model comparison.
- *
- * Reject inconsistent base or batch prices across cache-duration records.
- * This prevents arbitrary selection of pricing when records disagree.
- */
-async function getModelPricingForComparison(modelId, options = {}) {
-    validateModelId(modelId);
+function resolvePricingTier(records, options) {
+    const availableTiers = [
+        ...new Set(records.map((record) => record.pricing_tier))
+    ];
 
-    const {
-        pricingTier,
-        date
-    } = validatePricingOptions(options);
+    if (options.pricingTier !== "auto") {
+        if (!availableTiers.includes(options.pricingTier)) {
+            throw new Error(
+                `No active ${options.pricingTier} pricing is available for this model.`
+            );
+        }
 
-    const query = `
-        SELECT
-            id,
-            model_id,
-            input_price_per_million,
-            output_price_per_million,
-            cached_input_price_per_million,
-            batch_input_price_per_million,
-            batch_output_price_per_million,
-            cache_write_price_per_million,
-            cache_write_duration_minutes,
-            pricing_tier,
-            effective_from,
-            effective_to,
-            source_url,
-            checked_on
-        FROM pricing
-        WHERE model_id = $1
-          AND pricing_tier = $2
-          AND effective_from <= $3
-          AND (
-              effective_to IS NULL
-              OR effective_to >= $3
-          )
-        ORDER BY cache_write_duration_minutes NULLS FIRST
-    `;
-
-    const result = await pool.query(query, [
-        modelId,
-        pricingTier,
-        date
-    ]);
-
-    if (result.rows.length === 0) {
-        throw new Error(
-            "No active pricing record found for this model."
-        );
+        return options.pricingTier;
     }
 
-    const firstRecord = result.rows[0];
+    if (availableTiers.includes("standard")) {
+        return "standard";
+    }
 
-    const pricingFields = [
+    const preferredTier = options.deepSeekPricingTier;
+
+    if (availableTiers.includes(preferredTier)) {
+        return preferredTier;
+    }
+
+    if (availableTiers.length === 1) {
+        return availableTiers[0];
+    }
+
+    throw new Error(
+        `Pricing tier is ambiguous. Available tiers: ${availableTiers.join(", ")}.`
+    );
+}
+
+function assertConsistentBasePricing(records) {
+    const fields = [
         "input_price_per_million",
         "output_price_per_million",
         "batch_input_price_per_million",
         "batch_output_price_per_million"
     ];
 
-    for (const field of pricingFields) {
-        const referenceValue = firstRecord[field];
+    const reference = records[0];
 
-        const hasDifferentValue = result.rows.some((record) => {
+    for (const field of fields) {
+        const referenceValue = reference[field];
+
+        const inconsistent = records.some((record) => {
             const value = record[field];
 
             if (
@@ -239,28 +132,179 @@ async function getModelPricingForComparison(modelId, options = {}) {
                 return referenceValue !== value;
             }
 
-            return Number(value) !== Number(referenceValue);
+            return Number(referenceValue) !== Number(value);
         });
 
-        if (hasDifferentValue) {
+        if (inconsistent) {
             throw new Error(
                 `Multiple different ${field} values found for this model. Pricing comparison is ambiguous.`
             );
         }
     }
+}
 
-    // Return the record with no cache-write duration where available.
-    // Otherwise retain the first valid record.
-    const standardRecord =
-        result.rows.find(
+async function fetchActivePricingRecords(modelId, options) {
+    const result = await pool.query(
+        `
+        SELECT
+            id,
+            model_id,
+            input_price_per_million,
+            output_price_per_million,
+            cached_input_price_per_million,
+            batch_input_price_per_million,
+            batch_output_price_per_million,
+            cache_write_price_per_million,
+            cache_write_duration_minutes,
+            pricing_tier,
+            effective_from,
+            effective_to,
+            source_url,
+            checked_on
+        FROM public.pricing
+        WHERE model_id = $1
+          AND effective_from <= $2
+          AND (
+              effective_to IS NULL
+              OR effective_to >= $2
+          )
+        ORDER BY
+            pricing_tier,
+            cache_write_duration_minutes NULLS FIRST,
+            effective_from DESC
+        `,
+        [modelId, options.date]
+    );
+
+    if (result.rows.length === 0) {
+        throw new Error(
+            "No active pricing record found for this model."
+        );
+    }
+
+    return result.rows;
+}
+
+async function getModelPricingForComparison(modelId, options = {}) {
+    validateModelId(modelId);
+
+    const validatedOptions = validatePricingOptions(options);
+
+    const records = await fetchActivePricingRecords(
+        modelId,
+        validatedOptions
+    );
+
+    const selectedTier = resolvePricingTier(
+        records,
+        validatedOptions
+    );
+
+    const tierRecords = records.filter(
+        (record) => record.pricing_tier === selectedTier
+    );
+
+    assertConsistentBasePricing(tierRecords);
+
+    return (
+        tierRecords.find(
             (record) =>
                 record.cache_write_duration_minutes === null
-        ) || firstRecord;
+        ) || tierRecords[0]
+    );
+}
 
-    return standardRecord;
+async function getModelPricing(modelId, options = {}) {
+    validateModelId(modelId);
+
+    const validatedOptions = validatePricingOptions(options);
+
+    const {
+        cacheDurationMinutes = null,
+        requireCacheWrite = true
+    } = options;
+
+    if (cacheDurationMinutes === null) {
+        return getModelPricingForComparison(
+            modelId,
+            validatedOptions
+        );
+    }
+
+    validateCacheDuration(cacheDurationMinutes);
+
+    const records = await fetchActivePricingRecords(
+        modelId,
+        validatedOptions
+    );
+
+    const selectedTier = resolvePricingTier(
+        records,
+        validatedOptions
+    );
+
+    const matchingRecords = records.filter((record) => {
+        const duration = record.cache_write_duration_minutes;
+
+        return (
+            record.pricing_tier === selectedTier &&
+            duration !== null &&
+            duration !== undefined &&
+            Number(duration) === cacheDurationMinutes
+        );
+    });
+
+    if (matchingRecords.length === 0) {
+        const availableDurations = records
+            .filter(
+                (record) =>
+                    record.pricing_tier === selectedTier &&
+                    record.cache_write_duration_minutes !== null
+            )
+            .map((record) =>
+                Number(record.cache_write_duration_minutes)
+            );
+
+        throw new Error(
+            `No active cache pricing record found for model ${modelId}, tier ${selectedTier}, requested duration ${cacheDurationMinutes} minutes. Available durations: ${availableDurations.join(", ") || "none"}.`
+        );
+    }
+
+    if (matchingRecords.length > 1) {
+        throw new Error(
+            "Multiple active cache pricing records found. Pricing data is ambiguous."
+        );
+    }
+
+    const pricing = matchingRecords[0];
+
+    if (
+        pricing.cached_input_price_per_million === null ||
+        pricing.cached_input_price_per_million === undefined
+    ) {
+        throw new Error(
+            "Cached input pricing is unavailable for this model."
+        );
+    }
+
+    if (
+        requireCacheWrite &&
+        (
+            pricing.cache_write_price_per_million === null ||
+            pricing.cache_write_price_per_million === undefined
+        )
+    ) {
+        throw new Error(
+            "Cache write pricing is unavailable for this model."
+        );
+    }
+
+    return pricing;
 }
 
 module.exports = {
     getModelPricing,
-    getModelPricingForComparison
+    getModelPricingForComparison,
+    validatePricingOptions,
+    resolvePricingTier
 };

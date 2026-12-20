@@ -5,21 +5,53 @@ const router = express.Router();
 const pool = require("../config/db");
 const { sendReportEmail } = require("../services/emailService");
 
+// Validation patterns
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const UUID_PATTERN =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+// Normalize optional string fields.
+function normalizeOptionalField(value) {
+    if (value === undefined || value === null) {
+        return null;
+    }
+
+    return value.trim() || null;
+}
+
 // POST /api/leads
 router.post("/", async (req, res) => {
     try {
+        // Validate request body.
+        if (
+            !req.body ||
+            typeof req.body !== "object" ||
+            Array.isArray(req.body)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid request body."
+            });
+        }
+
         const {
             email,
             company = null,
             role = null,
             spendBand = null
-        } = req.body || {};
+        } = req.body;
 
-        // Support camelCase and snake_case
+        // Support camelCase and snake_case.
         const rawPublicId =
-            req.body?.publicId ?? req.body?.public_id ?? null;
+            req.body.publicId ??
+            req.body.public_id ??
+            null;
 
-        // Validate email
+        // -----------------------------------------
+        // 1. Validate email
+        // -----------------------------------------
+
         if (
             typeof email !== "string" ||
             email.trim().length === 0 ||
@@ -33,23 +65,27 @@ router.post("/", async (req, res) => {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-        if (!emailPattern.test(normalizedEmail)) {
+        if (!EMAIL_PATTERN.test(normalizedEmail)) {
             return res.status(400).json({
                 success: false,
                 message: "Please provide a valid email address."
             });
         }
 
-        // Validate optional fields
+        // -----------------------------------------
+        // 2. Validate optional fields
+        // -----------------------------------------
+
         if (
             (company !== null &&
-                (typeof company !== "string" || company.trim().length > 255)) ||
+                company !== undefined &&
+                typeof company !== "string") ||
             (role !== null &&
-                (typeof role !== "string" || role.trim().length > 100)) ||
+                role !== undefined &&
+                typeof role !== "string") ||
             (spendBand !== null &&
-                (typeof spendBand !== "string" || spendBand.trim().length > 100))
+                spendBand !== undefined &&
+                typeof spendBand !== "string")
         ) {
             return res.status(400).json({
                 success: false,
@@ -57,10 +93,38 @@ router.post("/", async (req, res) => {
             });
         }
 
+        const normalizedCompany =
+            normalizeOptionalField(company);
+
+        const normalizedRole =
+            normalizeOptionalField(role);
+
+        const normalizedSpendBand =
+            normalizeOptionalField(spendBand);
+
+        if (
+            (normalizedCompany &&
+                normalizedCompany.length > 255) ||
+            (normalizedRole &&
+                normalizedRole.length > 100) ||
+            (normalizedSpendBand &&
+                normalizedSpendBand.length > 100)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "One or more optional lead fields exceed the allowed length."
+            });
+        }
+
+        // -----------------------------------------
+        // 3. Validate and find associated report
+        // -----------------------------------------
+
         let reportId = null;
         let normalizedPublicId = null;
 
-        // Validate and find associated public report
+        // Public report ID remains optional to preserve
+        // the existing endpoint's behavior.
         if (rawPublicId !== null) {
             if (typeof rawPublicId !== "string") {
                 return res.status(400).json({
@@ -71,10 +135,7 @@ router.post("/", async (req, res) => {
 
             normalizedPublicId = rawPublicId.trim();
 
-            const uuidPattern =
-                /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-            if (!uuidPattern.test(normalizedPublicId)) {
+            if (!UUID_PATTERN.test(normalizedPublicId)) {
                 return res.status(400).json({
                     success: false,
                     message: "Invalid public report ID."
@@ -105,7 +166,10 @@ router.post("/", async (req, res) => {
             reportId = reportResult.rows[0].id;
         }
 
-        // Save lead in PostgreSQL
+        // -----------------------------------------
+        // 4. Save lead in PostgreSQL
+        // -----------------------------------------
+
         const result = await pool.query(
             `
             INSERT INTO leads (
@@ -120,14 +184,19 @@ router.post("/", async (req, res) => {
             `,
             [
                 normalizedEmail,
-                company?.trim() || null,
-                role?.trim() || null,
-                spendBand?.trim() || null,
+                normalizedCompany,
+                normalizedRole,
+                normalizedSpendBand,
                 reportId
             ]
         );
 
-        // Optional email delivery
+        const savedLead = result.rows[0];
+
+        // -----------------------------------------
+        // 5. Send report email
+        // -----------------------------------------
+
         let emailDelivery = {
             sent: false,
             reason: "no_report_associated"
@@ -135,10 +204,19 @@ router.post("/", async (req, res) => {
 
         if (normalizedPublicId) {
             try {
-                emailDelivery = await sendReportEmail({
+                const emailResult = await sendReportEmail({
                     email: normalizedEmail,
                     publicId: normalizedPublicId
                 });
+
+                emailDelivery =
+                    emailResult && typeof emailResult === "object"
+                        ? emailResult
+                        : {
+                            sent: false,
+                            reason: "invalid_email_service_response"
+                        };
+
             } catch (emailError) {
                 console.error(
                     "Report email delivery failed:",
@@ -152,19 +230,25 @@ router.post("/", async (req, res) => {
             }
         }
 
-        // Successful response
+        // -----------------------------------------
+        // 6. Send successful response
+        // -----------------------------------------
+
         return res.status(201).json({
             success: true,
             message: "Lead information saved successfully.",
             data: {
-                leadId: result.rows[0].id,
-                createdAt: result.rows[0].created_at,
+                leadId: savedLead.id,
+                createdAt: savedLead.created_at,
                 emailDelivery
             }
         });
 
     } catch (error) {
-        console.error("Lead capture error:", error);
+        console.error(
+            "Lead capture error:",
+            error.message
+        );
 
         return res.status(500).json({
             success: false,

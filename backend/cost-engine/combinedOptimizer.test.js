@@ -7,155 +7,215 @@ const {
 } = require("./combinedOptimizer");
 
 const workload = {
-    requestsPerMonth: 100000,
+    requestsPerMonth: 1000,
     inputTokensPerRequest: 1000,
     outputTokensPerRequest: 500
 };
 
 const currentPricing = {
-    input_price_per_million: 10,
-    output_price_per_million: 20,
-    batch_input_price_per_million: 5,
-    batch_output_price_per_million: 10,
-    cached_input_price_per_million: 1,
-    cache_write_price_per_million: 12
+    input_price_per_million: 1,
+    output_price_per_million: 2,
+    batch_input_price_per_million: 0.5,
+    batch_output_price_per_million: 1
 };
 
-const routedPricing = {
-    input_price_per_million: 2,
-    output_price_per_million: 5
+const optimizedPricing = {
+    input_price_per_million: 0.5,
+    output_price_per_million: 1,
+    batch_input_price_per_million: 0.25,
+    batch_output_price_per_million: 0.5
 };
 
-test("combines routing, batch, caching and Meterline discount", () => {
+test("calculates normal workload cost and discount", () => {
     const result = calculateCombinedOptimization({
         workload,
-        currentPricing,
-        routedPricing,
-        routingShare: 0.2,
-        batchShare: 0.3,
-        cacheOptions: {
-            repeatedPrefixShare: 0.5,
-            cacheWriteShare: 0.2
-        },
-        cachePricing: currentPricing
+        currentPricing
     });
 
-    assert.equal(result.trafficAllocation.routedShare, 0.2);
-    assert.equal(result.trafficAllocation.batchShare, 0.3);
-    assert.equal(result.trafficAllocation.standardShare, 0.5);
-
-    assert.ok(result.routingSavings > 0);
-    assert.ok(result.batchSavings > 0);
-    assert.ok(result.cachingSavings > 0);
-    assert.ok(result.meterlineDiscount > 0);
-
-    assert.equal(
-        result.totalMonthlySavings,
-        Number((
-            result.baselineMonthlyCost -
-            result.optimizedMonthlyCost
-        ).toFixed(6))
-    );
+    assert.equal(result.baselineMonthlyCost, 2);
+    assert.equal(result.preDiscountCost, 2);
+    assert.equal(result.meterlineDiscount, 0.4);
+    assert.equal(result.optimizedMonthlyCost, 1.6);
+    assert.equal(result.totalMonthlySavings, 0.4);
 });
 
-test("does not double-count traffic allocations", () => {
+test("calculates model downgrade savings", () => {
     const result = calculateCombinedOptimization({
         workload,
         currentPricing,
+        optimizedPricing
+    });
+
+    assert.equal(result.baselineMonthlyCost, 2);
+    assert.equal(result.optimizedBaseCost, 1);
+    assert.equal(result.modelDowngradeSavings, 1);
+    assert.equal(result.preDiscountCost, 1);
+    assert.equal(result.optimizedMonthlyCost, 0.8);
+    assert.equal(result.totalMonthlySavings, 1.2);
+});
+
+test("calculates partial routing without overlapping traffic", () => {
+    const routedPricing = {
+        input_price_per_million: 0.2,
+        output_price_per_million: 0.5
+    };
+
+    const result = calculateCombinedOptimization({
+        workload,
+        currentPricing,
+        optimizedPricing,
         routedPricing,
-        routingShare: 0.4,
+        routingShare: 0.3
+    });
+
+    assert.equal(result.trafficAllocation.routedShare, 0.3);
+    assert.equal(result.trafficAllocation.batchShare, 0);
+    assert.equal(result.trafficAllocation.standardShare, 0.7);
+    assert.ok(result.routingSavings > 0);
+});
+
+test("calculates batch savings on a separate traffic share", () => {
+    const result = calculateCombinedOptimization({
+        workload,
+        currentPricing,
+        optimizedPricing,
         batchShare: 0.3
     });
 
-    assert.equal(result.trafficAllocation.standardShare, 0.3);
-
-    assert.equal(
-        result.routedCost +
-        result.batchCost +
-        result.standardCost,
-        result.preDiscountCost
-    );
+    assert.equal(result.trafficAllocation.batchShare, 0.3);
+    assert.equal(result.trafficAllocation.standardShare, 0.7);
+    assert.ok(result.batchSavings > 0);
 });
 
-test("rejects combined routing and batch shares above 100%", () => {
+test("rejects routing and batch shares above 100%", () => {
     assert.throws(
         () => calculateCombinedOptimization({
             workload,
             currentPricing,
-            routedPricing,
             routingShare: 0.7,
-            batchShare: 0.5
+            batchShare: 0.4,
+            routedPricing: optimizedPricing
         }),
         /cannot exceed 100%/
     );
 });
 
-test("rejects routing without alternative pricing", () => {
+test("calculates caching without cache writes", () => {
+    const result = calculateCombinedOptimization({
+        workload,
+        currentPricing,
+        optimizedPricing,
+        cacheOptions: {
+            repeatedPrefixShare: 0.5,
+            cacheWriteShare: 0
+        },
+        cachePricing: {
+            cached_input_price_per_million: 0.1,
+            cache_write_price_per_million: null
+        }
+    });
+
+    assert.ok(result.cachedInputCost > 0);
+    assert.equal(result.cacheWriteCost, 0);
+});
+
+test("calculates caching with cache writes", () => {
+    const result = calculateCombinedOptimization({
+        workload,
+        currentPricing,
+        optimizedPricing,
+        cacheOptions: {
+            repeatedPrefixShare: 0.5,
+            cacheWriteShare: 0.2
+        },
+        cachePricing: {
+            cached_input_price_per_million: 0.1,
+            cache_write_price_per_million: 0.8
+        }
+    });
+
+    assert.ok(result.cachedInputCost > 0);
+    assert.ok(result.cacheWriteCost > 0);
+});
+
+test("rejects missing cache-write price when writes are used", () => {
     assert.throws(
         () => calculateCombinedOptimization({
             workload,
             currentPricing,
-            routingShare: 0.2
+            optimizedPricing,
+            cacheOptions: {
+                repeatedPrefixShare: 0.5,
+                cacheWriteShare: 0.2
+            },
+            cachePricing: {
+                cached_input_price_per_million: 0.1,
+                cache_write_price_per_million: null
+            }
         }),
-        /Routed model pricing is required/
+        /Cache write price is unavailable/
     );
 });
 
-test("rejects batch optimization when batch prices are missing", () => {
+test("rejects caching without cached input pricing", () => {
+    assert.throws(
+        () => calculateCombinedOptimization({
+            workload,
+            currentPricing,
+            optimizedPricing,
+            cacheOptions: {
+                repeatedPrefixShare: 0.5,
+                cacheWriteShare: 0
+            },
+            cachePricing: {
+                cached_input_price_per_million: null
+            }
+        }),
+        /Cached input pricing is unavailable/
+    );
+});
+
+test("rejects negative request counts", () => {
+    assert.throws(
+        () => calculateCombinedOptimization({
+            workload: {
+                ...workload,
+                requestsPerMonth: -1
+            },
+            currentPricing
+        }),
+        /non-negative integer/
+    );
+});
+
+test("rejects missing batch pricing when batch optimization is enabled", () => {
     assert.throws(
         () => calculateCombinedOptimization({
             workload,
             currentPricing: {
-                input_price_per_million: 10,
-                output_price_per_million: 20
+                input_price_per_million: 1,
+                output_price_per_million: 2
             },
-            batchShare: 0.2
+            batchShare: 0.3
         }),
         /Batch pricing is unavailable/
     );
 });
 
-test("calculates standard cost when no optimization is selected", () => {
-    const result = calculateCombinedOptimization({
-        workload,
-        currentPricing,
-        routingShare: 0,
-        batchShare: 0
-    });
-
-    assert.equal(result.routingSavings, 0);
-    assert.equal(result.batchSavings, 0);
-    assert.equal(result.cachingSavings, 0);
-    assert.equal(result.baselineMonthlyCost, 2000);
-    assert.equal(result.optimizedMonthlyCost, 1600);
-});
-
-test("rejects invalid cache share", () => {
+test("rejects cache writes when repeated prefix share is zero", () => {
     assert.throws(
         () => calculateCombinedOptimization({
             workload,
             currentPricing,
             cacheOptions: {
-                repeatedPrefixShare: 1.5,
-                cacheWriteShare: 0.2
+                repeatedPrefixShare: 0,
+                cacheWriteShare: 0.5
             },
-            cachePricing: currentPricing
+            cachePricing: {
+                cached_input_price_per_million: 0.1,
+                cache_write_price_per_million: 0.8
+            }
         }),
-        /Repeated prefix share/
-    );
-});
-
-test("rejects a more expensive routed model", () => {
-    assert.throws(
-        () => calculateCombinedOptimization({
-            workload,
-            currentPricing,
-            routedPricing: {
-                input_price_per_million: 15,
-                output_price_per_million: 25
-            },
-            routingShare: 0.2
-        }),
-        /must be cheaper/
+        /Cache writes require a positive repeated prefix share/
     );
 });

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import Navbar from "../component/Navbar";
 import "../styles/Home.css";
@@ -71,7 +72,115 @@ const STEPS = [
     },
 ];
 
+function AnimatedNumber({
+    value,
+    prefix = "",
+    suffix = "",
+    duration = 950,
+    delay = 260,
+}) {
+    const spanRef = useRef(null);
+    const formattedFinal = `${prefix}${value.toLocaleString("en-US")}${suffix}`;
+
+    useEffect(() => {
+        const node = spanRef.current;
+        if (
+            !node ||
+            typeof window === "undefined" ||
+            !window.matchMedia("(prefers-reduced-motion: no-preference)").matches
+        ) {
+            return;
+        }
+
+        let rafId = 0;
+        const format = (num) => `${prefix}${num.toLocaleString("en-US")}${suffix}`;
+        node.textContent = format(0);
+
+        const timeoutId = window.setTimeout(() => {
+            const startTime = performance.now();
+
+            const tick = (now) => {
+                const progress = Math.min((now - startTime) / duration, 1);
+                const eased = 1 - Math.pow(1 - progress, 3);
+                node.textContent = format(Math.round(value * eased));
+
+                if (progress < 1) {
+                    rafId = window.requestAnimationFrame(tick);
+                } else {
+                    node.textContent = format(value);
+                }
+            };
+
+            rafId = window.requestAnimationFrame(tick);
+        }, delay);
+
+        return () => {
+            window.clearTimeout(timeoutId);
+            window.cancelAnimationFrame(rafId);
+            node.textContent = format(value);
+        };
+    }, [value, prefix, suffix, duration, delay]);
+
+    return (
+        <>
+            <span className="visually-hidden">{formattedFinal}</span>
+            <span ref={spanRef} aria-hidden="true">
+                {formattedFinal}
+            </span>
+        </>
+    );
+}
+
 function Home() {
+    const sectionRef = useRef(null);
+
+    // Fallback scroll-reveal for browsers without native CSS scroll-driven animations
+    useEffect(() => {
+        const root = sectionRef.current;
+        if (!root || typeof window === "undefined") return;
+
+        const supportsViewTimeline =
+            typeof CSS !== "undefined" &&
+            CSS.supports("(animation-timeline: view()) and (animation-range: entry)");
+        const prefersMotion = window.matchMedia(
+            "(prefers-reduced-motion: no-preference)"
+        ).matches;
+
+        if (supportsViewTimeline || !prefersMotion) return;
+
+        const targets = root.querySelectorAll("[data-scroll-reveal]");
+        if (!targets.length || !("IntersectionObserver" in window)) return;
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                entries.forEach((entry) => {
+                    if (entry.isIntersecting) {
+                        entry.target.setAttribute("data-scroll-reveal", "visible");
+                        observer.unobserve(entry.target);
+                    }
+                });
+            },
+            { threshold: 0.15, rootMargin: "0px 0px -40px 0px" }
+        );
+
+        targets.forEach((el) => {
+            const rect = el.getBoundingClientRect();
+            if (rect.top < window.innerHeight * 0.92) {
+                el.setAttribute("data-scroll-reveal", "visible");
+            } else {
+                el.setAttribute("data-scroll-reveal", "pending");
+                observer.observe(el);
+            }
+        });
+
+        return () => {
+            observer.disconnect();
+            targets.forEach((el) => {
+                el.setAttribute("data-scroll-reveal", "visible");
+            });
+        };
+    }, []);
+
     return (
         <div className="home-page">
             <Navbar />
@@ -79,28 +188,44 @@ function Home() {
             <main>
                 <section className="home-hero">
                     <div className="home-hero-glow" aria-hidden="true" />
+                    <div className="home-hero-glow-secondary" aria-hidden="true" />
+                    <div className="home-hero-grid" aria-hidden="true" />
 
                     <div className="container position-relative">
-                        <div className="row align-items-center g-5">
-                            <div className="col-lg-7 home-hero-content">
-                                <span className="home-badge">
+                        <div className="row align-items-center g-4 g-lg-5">
+                            <div className="col-12 col-lg-7 home-hero-content">
+                                <span
+                                    className="home-badge home-enter"
+                                    style={{ "--enter-delay": "0ms" }}
+                                >
                                     <span className="home-badge-dot" aria-hidden="true" />
                                     Smart AI Cost Optimization
                                 </span>
 
-                                <h1 className="home-title">
+                                <h1
+                                    className="home-title home-enter"
+                                    style={{ "--enter-delay": "90ms" }}
+                                >
                                     Optimize Your LLM Costs.{" "}
-                                    <span>Maximize Your Savings.</span>
+                                    <span className="home-title-accent">
+                                        Maximize Your Savings.
+                                    </span>
                                 </h1>
 
-                                <p className="home-description">
+                                <p
+                                    className="home-description home-enter"
+                                    style={{ "--enter-delay": "170ms" }}
+                                >
                                     Analyze your AI workload, compare model
                                     pricing, and discover cost-effective
                                     alternatives without compromising response
                                     quality.
                                 </p>
 
-                                <div className="d-flex flex-wrap gap-3">
+                                <div
+                                    className="home-cta-group home-enter"
+                                    style={{ "--enter-delay": "250ms" }}
+                                >
                                     <Link
                                         to="/optimizer"
                                         className="home-primary-btn"
@@ -119,16 +244,19 @@ function Home() {
                                     </Link>
                                 </div>
 
-                                <div className="home-trust-row">
-                                    <span>No credit card required</span>
-                                    <span className="home-trust-sep" aria-hidden="true">•</span>
-                                    <span>Instant cost breakdown</span>
-                                    <span className="home-trust-sep" aria-hidden="true">•</span>
-                                    <span>Side-by-side model comparison</span>
-                                </div>
+                                <ul
+                                    className="home-trust-row home-enter"
+                                    style={{ "--enter-delay": "330ms" }}
+                                >
+                                    <li>No credit card required</li>
+                                    <li className="home-trust-sep" aria-hidden="true">•</li>
+                                    <li>Instant cost breakdown</li>
+                                    <li className="home-trust-sep" aria-hidden="true">•</li>
+                                    <li>Side-by-side model comparison</li>
+                                </ul>
                             </div>
 
-                            <div className="col-lg-5">
+                            <div className="col-12 col-lg-5 home-preview-col">
                                 <div className="home-preview">
                                     <div className="home-preview-header">
                                         <h2 className="home-preview-heading">
@@ -140,12 +268,17 @@ function Home() {
                                     </div>
 
                                     <div className="home-metric">
-                                        <div className="d-flex justify-content-between align-items-center">
+                                        <div className="home-metric-row">
                                             <span className="home-metric-label">
                                                 Current Monthly Cost
                                             </span>
                                             <strong className="home-metric-value">
-                                                $1,000
+                                                <AnimatedNumber
+                                                    value={1000}
+                                                    prefix="$"
+                                                    duration={800}
+                                                    delay={260}
+                                                />
                                             </strong>
                                         </div>
                                         <div
@@ -161,12 +294,17 @@ function Home() {
                                     </div>
 
                                     <div className="home-metric">
-                                        <div className="d-flex justify-content-between align-items-center">
+                                        <div className="home-metric-row">
                                             <span className="home-metric-label">
                                                 Optimized Monthly Cost
                                             </span>
-                                            <strong className="home-metric-value text-success">
-                                                $650
+                                            <strong className="home-metric-value home-metric-value-optimized">
+                                                <AnimatedNumber
+                                                    value={650}
+                                                    prefix="$"
+                                                    duration={900}
+                                                    delay={380}
+                                                />
                                             </strong>
                                         </div>
                                         <div
@@ -186,10 +324,28 @@ function Home() {
                                             Potential Monthly Savings
                                         </p>
                                         <div className="home-preview-value">
-                                            $350
+                                            <AnimatedNumber
+                                                value={350}
+                                                prefix="$"
+                                                duration={1000}
+                                                delay={460}
+                                            />
                                         </div>
                                         <span className="home-savings-badge">
-                                            35% Savings • $4,200/yr
+                                            <AnimatedNumber
+                                                value={35}
+                                                suffix="% Savings"
+                                                duration={900}
+                                                delay={520}
+                                            />
+                                            {" • "}
+                                            <AnimatedNumber
+                                                value={4200}
+                                                prefix="$"
+                                                suffix="/yr"
+                                                duration={1050}
+                                                delay={520}
+                                            />
                                         </span>
                                     </div>
 
@@ -203,9 +359,12 @@ function Home() {
                     </div>
                 </section>
 
-                <section className="home-section">
+                <section className="home-section" ref={sectionRef}>
                     <div className="container">
-                        <div className="text-center home-section-header">
+                        <div
+                            className="text-center home-section-header"
+                            data-scroll-reveal=""
+                        >
                             <span className="home-section-eyebrow">
                                 Workflow
                             </span>
@@ -215,12 +374,13 @@ function Home() {
                             </p>
                         </div>
 
-                        <div className="row g-4">
+                        <div className="home-steps-grid">
                             {STEPS.map((step, index) => (
-                                <div className="col-md-4" key={step.number}>
+                                <div className="home-step-slot" key={step.number}>
                                     <article
                                         className="home-feature-card"
                                         style={{ "--stagger": index }}
+                                        data-scroll-reveal=""
                                     >
                                         <div className="home-feature-top">
                                             <div className="home-feature-icon">
@@ -246,12 +406,15 @@ function Home() {
             </main>
 
             <footer className="home-footer">
-                <div className="container d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2">
+                <div className="container home-footer-inner">
                     <p className="mb-0">
                         © 2026 LLM Cost Optimizer. All rights reserved.
                     </p>
                     <Link to="/optimizer" className="home-footer-link">
                         Open Optimizer
+                        <span className="home-footer-arrow" aria-hidden="true">
+                            →
+                        </span>
                     </Link>
                 </div>
             </footer>

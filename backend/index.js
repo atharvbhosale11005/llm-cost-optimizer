@@ -11,12 +11,10 @@ const reportRoutes = require("./routes/reportRoutes");
 const leadRoutes = require("./routes/leadRoutes");
 const intakeRoutes = require("./routes/intakeRoutes");
 
-
 const createRateLimiter = require("./middleware/rateLimit");
 
 const app = express();
 
-// Only enable proxy trust when explicitly configured.
 if (process.env.TRUST_PROXY === "true") {
     app.set("trust proxy", 1);
 }
@@ -63,7 +61,9 @@ app.get("/api/health", (req, res) => {
 // Database health check
 app.get("/api/db-health", async (req, res) => {
     try {
-        const result = await pool.query("SELECT NOW() AS current_time");
+        const result = await pool.query(
+            "SELECT NOW() AS current_time"
+        );
 
         res.status(200).json({
             success: true,
@@ -84,16 +84,26 @@ app.get("/api/db-health", async (req, res) => {
 app.use("/api/workloads", workloadRoutes);
 app.use("/api/models", modelRoutes);
 app.use("/api/reports", reportRoutes);
-// Keep production rate limiting enabled.
-// Bypass it only during automated integration tests.
+
+// Lead routes
 if (process.env.NODE_ENV === "test") {
     app.use("/api/leads", leadRoutes);
 } else {
     app.use("/api/leads", leadLimiter, leadRoutes);
 }
+
+// AI intake routes
 app.use("/api/intake", intakeLimiter, intakeRoutes);
 
-// Handle invalid JSON and request errors
+// 404 handler
+app.use((req, res) => {
+    res.status(404).json({
+        success: false,
+        message: `Route not found: ${req.method} ${req.originalUrl}`
+    });
+});
+
+// Error handler
 app.use((error, req, res, next) => {
     if (res.headersSent) {
         return next(error);

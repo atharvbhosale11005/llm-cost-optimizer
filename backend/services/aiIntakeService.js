@@ -9,6 +9,9 @@ require("dotenv").config({
 // Daily AI budget protection
 const {
     reserveDailyBudget,
+    reconcileDailyBudget,
+    releaseDailyBudget,
+    getActualUsageCost,
     MAX_OUTPUT_TOKENS
 } = require("./aiSpendBudget");
 
@@ -117,153 +120,162 @@ function validateParsedResult(result) {
         "outputTokensPerRequest"
     ];
 
-    const validatedWorkloads = result.workloads.map((item, index) => {
-        const line = index + 1;
+    const allowedFields = [
+        "providerName",
+        "modelName",
+        "requestsPerMonth",
+        "inputTokensPerRequest",
+        "outputTokensPerRequest",
+        "taskType",
+        "qualityRequirement",
+        "repeatedPrefixShare",
+        "batchShare"
+    ];
 
-        if (
-            !item ||
-            typeof item !== "object" ||
-            Array.isArray(item)
-        ) {
-            throw new Error(`Invalid workload at position ${line}.`);
-        }
-
-        // Validate required numeric fields.
-        for (const field of requiredNumericFields) {
-            const value = item[field];
+    const validatedWorkloads = result.workloads.map(
+        (item, index) => {
+            const line = index + 1;
 
             if (
-                value !== null &&
-                (
-                    typeof value !== "number" ||
-                    !Number.isFinite(value) ||
-                    value < 0
+                !item ||
+                typeof item !== "object" ||
+                Array.isArray(item)
+            ) {
+                throw new Error(
+                    `Invalid workload at position ${line}.`
+                );
+            }
+
+            // Validate required numeric fields.
+            for (const field of requiredNumericFields) {
+                const value = item[field];
+
+                if (
+                    value !== null &&
+                    (
+                        typeof value !== "number" ||
+                        !Number.isFinite(value) ||
+                        value < 0
+                    )
+                ) {
+                    throw new Error(
+                        `Invalid ${field} in workload ${line}.`
+                    );
+                }
+            }
+
+            if (
+                item.requestsPerMonth !== null &&
+                !Number.isInteger(item.requestsPerMonth)
+            ) {
+                throw new Error(
+                    `Requests per month must be an integer in workload ${line}.`
+                );
+            }
+
+            // Validate task type.
+            if (
+                item.taskType !== null &&
+                !SUPPORTED_TASK_TYPES.includes(item.taskType)
+            ) {
+                throw new Error(
+                    `Unsupported task type in workload ${line}.`
+                );
+            }
+
+            // Validate quality requirement.
+            if (
+                item.qualityRequirement !== null &&
+                !SUPPORTED_QUALITY_REQUIREMENTS.includes(
+                    item.qualityRequirement
                 )
             ) {
                 throw new Error(
-                    `Invalid ${field} in workload ${line}.`
+                    `Invalid quality requirement in workload ${line}.`
                 );
             }
-        }
 
-        if (
-            item.requestsPerMonth !== null &&
-            !Number.isInteger(item.requestsPerMonth)
-        ) {
-            throw new Error(
-                `Requests per month must be an integer in workload ${line}.`
-            );
-        }
+            // Validate optimization percentages.
+            for (const field of [
+                "repeatedPrefixShare",
+                "batchShare"
+            ]) {
+                const value = item[field];
 
-        // Validate task type.
-        if (
-            item.taskType !== null &&
-            !SUPPORTED_TASK_TYPES.includes(item.taskType)
-        ) {
-            throw new Error(
-                `Unsupported task type in workload ${line}.`
-            );
-        }
+                if (
+                    typeof value !== "number" ||
+                    !Number.isFinite(value) ||
+                    value < 0 ||
+                    value > 1
+                ) {
+                    throw new Error(
+                        `Invalid ${field} in workload ${line}.`
+                    );
+                }
+            }
 
-        // Validate quality requirement.
-        if (
-            item.qualityRequirement !== null &&
-            !SUPPORTED_QUALITY_REQUIREMENTS.includes(
-                item.qualityRequirement
-            )
-        ) {
-            throw new Error(
-                `Invalid quality requirement in workload ${line}.`
-            );
-        }
-
-        // Validate optimization percentages.
-        for (const field of [
-            "repeatedPrefixShare",
-            "batchShare"
-        ]) {
-            const value = item[field];
-
+            // Validate inferred and missing field arrays.
             if (
-                typeof value !== "number" ||
-                !Number.isFinite(value) ||
-                value < 0 ||
-                value > 1
+                !Array.isArray(item.inferredFields) ||
+                !Array.isArray(item.missingFields)
             ) {
                 throw new Error(
-                    `Invalid ${field} in workload ${line}.`
+                    `Inference and missing field lists are required in workload ${line}.`
                 );
             }
-        }
 
-        // Validate inferred and missing field arrays.
-        if (
-            !Array.isArray(item.inferredFields) ||
-            !Array.isArray(item.missingFields)
-        ) {
-            throw new Error(
-                `Inference and missing field lists are required in workload ${line}.`
-            );
-        }
-
-        const allowedFields = [
-            "providerName",
-            "modelName",
-            "requestsPerMonth",
-            "inputTokensPerRequest",
-            "outputTokensPerRequest",
-            "taskType",
-            "qualityRequirement",
-            "repeatedPrefixShare",
-            "batchShare"
-        ];
-
-        for (const field of [
-            ...item.inferredFields,
-            ...item.missingFields
-        ]) {
-            if (
-                typeof field !== "string" ||
-                !allowedFields.includes(field)
-            ) {
-                throw new Error(
-                    `Invalid field reference in workload ${line}.`
-                );
+            for (const field of [
+                ...item.inferredFields,
+                ...item.missingFields
+            ]) {
+                if (
+                    typeof field !== "string" ||
+                    !allowedFields.includes(field)
+                ) {
+                    throw new Error(
+                        `Invalid field reference in workload ${line}.`
+                    );
+                }
             }
+
+            const missingFields = [
+                ...new Set(item.missingFields)
+            ];
+
+            const inferredFields = [
+                ...new Set(item.inferredFields)
+            ];
+
+            return {
+                name: typeof item.name === "string"
+                    ? item.name.trim().slice(0, 120)
+                    : `Workload ${line}`,
+
+                providerName:
+                    typeof item.providerName === "string"
+                        ? item.providerName.trim().slice(0, 120)
+                        : null,
+
+                modelName:
+                    typeof item.modelName === "string"
+                        ? item.modelName.trim().slice(0, 160)
+                        : null,
+
+                requestsPerMonth: item.requestsPerMonth,
+                inputTokensPerRequest: item.inputTokensPerRequest,
+                outputTokensPerRequest: item.outputTokensPerRequest,
+
+                taskType: item.taskType,
+                qualityRequirement: item.qualityRequirement,
+
+                repeatedPrefixShare: item.repeatedPrefixShare,
+                batchShare: item.batchShare,
+
+                inferredFields,
+                missingFields
+            };
         }
-
-        const missingFields = [...new Set(item.missingFields)];
-        const inferredFields = [...new Set(item.inferredFields)];
-
-        return {
-            name: typeof item.name === "string"
-                ? item.name.trim().slice(0, 120)
-                : `Workload ${line}`,
-
-            providerName:
-                typeof item.providerName === "string"
-                    ? item.providerName.trim()
-                    : null,
-
-            modelName:
-                typeof item.modelName === "string"
-                    ? item.modelName.trim()
-                    : null,
-
-            requestsPerMonth: item.requestsPerMonth,
-            inputTokensPerRequest: item.inputTokensPerRequest,
-            outputTokensPerRequest: item.outputTokensPerRequest,
-
-            taskType: item.taskType,
-            qualityRequirement: item.qualityRequirement,
-
-            repeatedPrefixShare: item.repeatedPrefixShare,
-            batchShare: item.batchShare,
-
-            inferredFields,
-            missingFields
-        };
-    });
+    );
 
     return {
         workloads: validatedWorkloads
@@ -356,7 +368,7 @@ async function parseWorkloadDescription(description) {
         throw new Error("Invalid AI timeout configuration.");
     }
 
-    // Reserve daily budget once, before provider requests.
+    // Reserve daily budget once before provider requests.
     const budget = await reserveDailyBudget();
 
     if (!budget.allowed) {
@@ -369,158 +381,234 @@ async function parseWorkloadDescription(description) {
         throw error;
     }
 
-    const endpoint =
-        `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
+    let reservationFinalized = false;
+    let requestOutcomeUncertain = false;
 
-    const requestBody = {
-        model,
-        temperature: 0,
-        max_tokens: MAX_OUTPUT_TOKENS,
-        messages: [
-            {
-                role: "system",
-                content: SYSTEM_PROMPT
-            },
-            {
-                role: "user",
-                content: description.trim()
-            }
-        ]
-    };
+    try {
+        const endpoint =
+            `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
 
-    let response;
-
-    // Retry temporary HTTP 503 and timeout errors.
-    for (
-        let attempt = 0;
-        attempt <= MAX_RETRIES;
-        attempt++
-    ) {
-        response = undefined;
-
-        try {
-            response = await fetch(endpoint, {
-                method: "POST",
-
-                headers: {
-                    Authorization: `Bearer ${apiKey}`,
-                    "Content-Type": "application/json"
+        const requestBody = {
+            model,
+            temperature: 0,
+            max_tokens: MAX_OUTPUT_TOKENS,
+            messages: [
+                {
+                    role: "system",
+                    content: SYSTEM_PROMPT
                 },
+                {
+                    role: "user",
+                    content: description.trim()
+                }
+            ]
+        };
 
-                body: JSON.stringify(requestBody),
+        let response;
 
-                signal: AbortSignal.timeout(timeoutMs)
-            });
-        } catch (error) {
-            const isTimeout =
-                error.name === "TimeoutError" ||
-                error.name === "AbortError";
+        // Retry temporary HTTP 429, 503 and timeout errors.
+        for (
+            let attempt = 0;
+            attempt <= MAX_RETRIES;
+            attempt++
+        ) {
+            response = undefined;
 
-            if (isTimeout && attempt < MAX_RETRIES) {
-                const delay =
-                    RETRY_BASE_DELAY_MS * Math.pow(2, attempt) +
-                    Math.floor(Math.random() * 500);
+            try {
+                response = await fetch(endpoint, {
+                    method: "POST",
 
-                console.log(
-                    `AI provider timed out. Retry ${attempt + 1}/${MAX_RETRIES} after ${delay}ms.`
-                );
+                    headers: {
+                        Authorization: `Bearer ${apiKey}`,
+                        "Content-Type": "application/json"
+                    },
 
-                await wait(delay);
-                continue;
-            }
+                    body: JSON.stringify(requestBody),
 
-            if (isTimeout) {
+                    signal: AbortSignal.timeout(timeoutMs)
+                });
+            } catch (error) {
+                const isTimeout =
+                    error.name === "TimeoutError" ||
+                    error.name === "AbortError";
+
+                // A timed-out request may still have been processed
+                // by the provider. Keep its reservation if the final
+                // outcome remains uncertain.
+                requestOutcomeUncertain = true;
+
+                if (attempt < MAX_RETRIES) {
+                    const delay =
+                        RETRY_BASE_DELAY_MS * Math.pow(2, attempt) +
+                        Math.floor(Math.random() * 500);
+
+                    console.log(
+                        `AI provider ${isTimeout ? "timed out" : "connection failed"}. Retry ${attempt + 1}/${MAX_RETRIES} after ${delay}ms.`
+                    );
+
+                    await wait(delay);
+                    continue;
+                }
+
+                if (isTimeout) {
+                    const timeoutError = new Error(
+                        "AI provider request timed out after retries."
+                    );
+
+                    timeoutError.code = "AI_PROVIDER_TIMEOUT";
+
+                    throw timeoutError;
+                }
+
                 throw new Error(
-                    "AI provider request timed out after retries."
+                    "Unable to connect to the AI provider."
                 );
             }
+
+            if (response.ok) {
+                break;
+            }
+
+            // A provider HTTP response was received.
+            // This is a confirmed response, unlike a network timeout.
+            const providerErrorBody = await response.text();
 
             console.error(
-                "AI provider connection error:",
-                error.message
+                "AI provider HTTP status:",
+                response.status
+            );
+
+            console.error(
+                "AI provider error body:",
+                providerErrorBody.slice(0, 1000)
+            );
+
+            // Retry only temporary rate-limit and availability errors.
+            if (
+                ![429, 503].includes(response.status) ||
+                attempt === MAX_RETRIES
+            ) {
+                const error = new Error(
+                    `AI provider request failed with status ${response.status}.`
+                );
+
+                error.code = "AI_PROVIDER_ERROR";
+                error.status = response.status;
+
+                throw error;
+            }
+
+            const delay = getRetryDelay(attempt, response);
+
+            console.log(
+                `AI provider temporarily unavailable. Retry ${attempt + 1}/${MAX_RETRIES} after ${delay}ms.`
+            );
+
+            await wait(delay);
+        }
+
+        if (!response || !response.ok) {
+            throw new Error("AI provider request failed.");
+        }
+
+        // A successful HTTP response means the provider may have
+        // billed the request. Keep the reservation unless actual
+        // usage can be read and reconciled.
+        reservationFinalized = true;
+
+        // Parse provider response.
+        let responseData;
+
+        try {
+            responseData = await response.json();
+        } catch {
+            throw new Error(
+                "AI provider returned an invalid response."
+            );
+        }
+
+        // Reconcile against actual token usage when available.
+        const actualCost = getActualUsageCost(
+            responseData?.usage
+        );
+
+        if (actualCost !== null) {
+            try {
+                const reconciliation =
+                    await reconcileDailyBudget(
+                        budget.spendDate,
+                        budget.reservedUsd,
+                        actualCost
+                    );
+
+                console.log("AI budget reconciled:", {
+                    actualCost: reconciliation.actualUsd,
+                    dailyTotal: reconciliation.dailyTotalUsd
+                });
+            } catch (error) {
+                // Keep the original reservation if reconciliation
+                // fails. This is safer than releasing it.
+                console.error(
+                    "AI budget reconciliation failed:",
+                    error.message
+                );
+            }
+        } else {
+            console.warn(
+                "AI usage information unavailable. Keeping the full reservation."
+            );
+        }
+
+        const content =
+            responseData?.choices?.[0]?.message?.content;
+
+        if (
+            typeof content !== "string" ||
+            !content.trim()
+        ) {
+            console.error(
+                "AI provider returned an empty or unexpected response."
             );
 
             throw new Error(
-                "Unable to connect to the AI provider."
+                "AI provider returned an empty response."
             );
         }
 
-        if (response.ok) {
-            break;
-        }
+        // Extract and validate structured JSON.
+        const parsed = extractJson(content);
 
-        // Read provider error body for diagnosis.
-        const providerErrorBody = await response.text();
-
-        console.error(
-            "AI provider HTTP status:",
-            response.status
-        );
-
-        console.error(
-            "AI provider error body:",
-            providerErrorBody.slice(0, 2000)
-        );
-
-        // Retry only HTTP 503.
+        return validateParsedResult(parsed);
+    } catch (error) {
+        // Release only when the request outcome is known to be
+        // unsuccessful and no successful provider response was received.
         if (
-            response.status !== 503 ||
-            attempt === MAX_RETRIES
+            !reservationFinalized &&
+            !requestOutcomeUncertain
         ) {
-            const error = new Error(
-                `AI provider request failed with status ${response.status}.`
+            try {
+                await releaseDailyBudget(
+                    budget.spendDate,
+                    budget.reservedUsd
+                );
+
+                console.log(
+                    "AI budget reservation released after confirmed failure."
+                );
+            } catch (releaseError) {
+                console.error(
+                    "Unable to release AI budget reservation:",
+                    releaseError.message
+                );
+            }
+        } else if (requestOutcomeUncertain) {
+            console.warn(
+                "Keeping AI budget reservation because provider billing outcome is uncertain."
             );
-
-            error.code = "AI_PROVIDER_ERROR";
-            error.status = response.status;
-
-            throw error;
         }
 
-        const delay = getRetryDelay(attempt, response);
-
-        console.log(
-            `AI provider temporarily unavailable. Retry ${attempt + 1}/${MAX_RETRIES} after ${delay}ms.`
-        );
-
-        await wait(delay);
+        throw error;
     }
-
-    if (!response || !response.ok) {
-        throw new Error("AI provider request failed.");
-    }
-
-    // Parse provider response.
-    let responseData;
-
-    try {
-        responseData = await response.json();
-    } catch {
-        throw new Error(
-            "AI provider returned an invalid response."
-        );
-    }
-
-    const content =
-        responseData?.choices?.[0]?.message?.content;
-
-    if (
-        typeof content !== "string" ||
-        !content.trim()
-    ) {
-        console.error(
-            "AI provider returned an empty or unexpected response."
-        );
-
-        throw new Error(
-            "AI provider returned an empty response."
-        );
-    }
-
-    // Extract and validate structured JSON.
-    const parsed = extractJson(content);
-
-    return validateParsedResult(parsed);
 }
 
 module.exports = {
