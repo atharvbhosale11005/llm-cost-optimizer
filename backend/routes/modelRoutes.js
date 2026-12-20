@@ -4,6 +4,18 @@ const router = express.Router();
 
 const pool = require("../config/db");
 
+function isValidDate(date) {
+    if (typeof date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return false;
+    }
+
+    const parsedDate = new Date(`${date}T00:00:00.000Z`);
+
+    return !Number.isNaN(parsedDate.getTime()) &&
+        parsedDate.toISOString().slice(0, 10) === date;
+}
+
 // GET /api/models
 router.get("/", async (req, res) => {
     try {
@@ -47,11 +59,16 @@ router.get("/:id/pricing", async (req, res) => {
     try {
         const { id } = req.params;
 
-        const date =
-            typeof req.query.date === "string" &&
-            /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
-                ? req.query.date
-                : new Date().toISOString().slice(0, 10);
+        const date = req.query.date === undefined
+            ? new Date().toISOString().slice(0, 10)
+            : req.query.date;
+
+        if (!isValidDate(date)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid date. Use YYYY-MM-DD format with a valid calendar date."
+            });
+        }
 
         const pricingTier =
             req.query.pricingTier || "standard";

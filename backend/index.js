@@ -15,29 +15,45 @@ const createRateLimiter = require("./middleware/rateLimit");
 
 const app = express();
 
-if (process.env.TRUST_PROXY === "true") {
-    app.set("trust proxy", 1);
-}
+// Render runs behind a reverse proxy.
+app.set("trust proxy", 1);
 
+// Allowed frontend origins.
+// Configure CORS_ORIGINS in Render environment variables.
 const allowedOrigins = (
-    process.env.CORS_ORIGINS || "http://localhost:5173"
+    process.env.CORS_ORIGINS || ""
 )
     .split(",")
-    .map(origin => origin.trim())
+    .map(origin => origin.trim().replace(/\/+$/, ""))
     .filter(Boolean);
 
-app.use(cors({
-    origin(origin, callback) {
-        if (!origin || allowedOrigins.includes(origin)) {
-            return callback(null, true);
-        }
+// CORS configuration
+app.use(
+    cors({
+        origin(origin, callback) {
+            // Allow requests without an Origin header
+            // (health checks and server-to-server requests).
+            if (!origin) {
+                return callback(null, true);
+            }
 
-        return callback(new Error("Origin not allowed by CORS"));
-    }
-}));
+            const normalizedOrigin = origin.replace(/\/+$/, "");
+
+            if (allowedOrigins.includes(normalizedOrigin)) {
+                return callback(null, true);
+            }
+
+            return callback(new Error("Origin not allowed by CORS"));
+        },
+        methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allowedHeaders: ["Content-Type", "Authorization"],
+        credentials: false
+    })
+);
 
 app.use(express.json({ limit: "100kb" }));
 
+// Rate limiters
 const leadLimiter = createRateLimiter({
     key: "lead-capture",
     windowMs: 15 * 60 * 1000,
@@ -50,7 +66,7 @@ const intakeLimiter = createRateLimiter({
     max: 10
 });
 
-// Health check
+// Backend health check
 app.get("/api/health", (req, res) => {
     res.status(200).json({
         success: true,
@@ -58,7 +74,7 @@ app.get("/api/health", (req, res) => {
     });
 });
 
-// Database health check
+// Supabase database health check
 app.get("/api/db-health", async (req, res) => {
     try {
         const result = await pool.query(
@@ -85,12 +101,8 @@ app.use("/api/workloads", workloadRoutes);
 app.use("/api/models", modelRoutes);
 app.use("/api/reports", reportRoutes);
 
-// Lead routes
-if (process.env.NODE_ENV === "test") {
-    app.use("/api/leads", leadRoutes);
-} else {
-    app.use("/api/leads", leadLimiter, leadRoutes);
-}
+// Lead capture routes
+app.use("/api/leads", leadLimiter, leadRoutes);
 
 // AI intake routes
 app.use("/api/intake", intakeLimiter, intakeRoutes);
@@ -103,7 +115,7 @@ app.use((req, res) => {
     });
 });
 
-// Error handler
+// Global error handler
 app.use((error, req, res, next) => {
     if (res.headersSent) {
         return next(error);
@@ -131,6 +143,7 @@ app.use((error, req, res, next) => {
     });
 });
 
+// Render assigns the PORT environment variable.
 const PORT = process.env.PORT || 5000;
 
 if (require.main === module) {
